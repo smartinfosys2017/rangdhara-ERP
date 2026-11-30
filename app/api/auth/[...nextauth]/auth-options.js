@@ -213,7 +213,7 @@ const authOptions = {
            * Admin automatically gets ALL permissions
            * from the UserPermission table.
            */
-          if (role?.slug === "admin") {
+          if (role?.slug === "superadmin") {
             const allPermissions =
               await prisma.userPermission.findMany({
                 select: {

@@ -1,38 +1,20 @@
 const roles = [
 	{
+		slug: 'superadmin',
+		isProtected: true,
+		name: 'Super Administrator',
+		description: 'Super Administrator with complete access and control over the entire system.',
+	},
+	{
 		slug: 'admin',
 		isProtected: true,
 		name: 'Administrator',
-		description: 'Administrator with full access to manage the system.',
-	},
-	{
-		slug: 'manager',
-		name: 'Manager',
-		description:
-			'Manager with permissions to oversee team operations and manage resources.',
+		description: 'Administrator with access to manage users, settings, and system operations.',
 	},
 	{
 		slug: 'staff',
 		name: 'Staff',
-		description: 'Staff member with limited access to specific operational tasks.',
-	},
-	{
-		slug: 'support',
-		name: 'Support',
-		description:
-			'Support team member responsible for handling customer queries and issues.',
-	},
-	{
-		slug: 'vendor',
-		name: 'Vendor',
-		description: 'Vendor with access to manage their own products and orders.',
-	},
-	{
-		slug: 'customer',
-		name: 'Customer',
-		isDefault: true,
-		description:
-			'Registered customer with access to purchase products and view their orders.',
+		description: 'Staff member with limited access based on assigned permissions.',
 	},
 ];
 
