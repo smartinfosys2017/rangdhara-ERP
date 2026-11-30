@@ -1,5 +1,5 @@
 "use client";
-import { Calendar, CheckCircle, FileText, Layers, PlusCircle, MinusCircle, XCircle, Settings2,} from "lucide-react";
+import { Calendar, CheckCircle, FileText, Layers, PlusCircle, MinusCircle, XCircle, Settings2, } from "lucide-react";
 
 import {
   Dialog,
@@ -87,159 +87,153 @@ export default function ItemGroupViewDialog({
   }
   const customFields = ItemGroup.custom_field_values || ItemGroup.customFields || {};
 
-  const hasCustomFields =  customFields && typeof customFields === "object" && !Array.isArray(customFields) && Object.keys(customFields).length > 0;
-  
+  const hasCustomFields = customFields && typeof customFields === "object" && !Array.isArray(customFields) && Object.keys(customFields).length > 0;
+
   return (
-    <Dialog
-      open={open}
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              Item Group Details
-            </DialogTitle>
+        <DialogHeader>
+          <DialogTitle>
+            Item Group Details
+          </DialogTitle>
 
-            <DialogDescription>
-              View complete item group information.
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
-              {/* GROUP NAME */}
+          <DialogDescription>
+            View complete item group information.
+          </DialogDescription>
+        </DialogHeader>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Layers className="h-4 w-4" />
-                  Group Name
-                </div>
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
+            {/* GROUP NAME */}
 
-                <p className="text-sm">{ItemGroup.groupName || "-"}</p>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Layers className="h-4 w-4" />
+                Group Name
               </div>
 
-              {/* DESCRIPTION */}
+              <p className="text-sm">{ItemGroup.groupName || "-"}</p>
+            </div>
+
+            {/* DESCRIPTION */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Description
+              </div>
+
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                {ItemGroup.description || "-"}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* STATUS */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Description
+                  {ItemGroup.status ? (
+                    <CheckCircle className="h-4 w-4 text-green-600" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-red-600" />
+                  )}
+                  Status
                 </div>
 
-                <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                  {ItemGroup.description || "-"}
+                <p className="text-sm">
+                  {ItemGroup.status ? "Active" : "Inactive"}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* STATUS */}
+              {/* DEFAULT */}
 
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    {ItemGroup.status ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-red-600" />
-                    )}
-                    Status
-                  </div>
-
-                  <p className="text-sm">
-                    {ItemGroup.status ? "Active" : "Inactive"}
-                  </p>
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <CheckCircle className="h-4 w-4" />
+                  Default Group
                 </div>
 
-                {/* DEFAULT */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <CheckCircle className="h-4 w-4" />
-                    Default Group
-                  </div>
-
-                  <p className="text-sm">{ItemGroup.isDefault ? "Yes" : "No"}</p>
-                </div>
+                <p className="text-sm">{ItemGroup.isDefault ? "Yes" : "No"}</p>
               </div>
-              {hasCustomFields && (
-                <div className="rounded-lg border mt-3 mb-3">
-                  <div className="flex items-center gap-2 border-b p-4 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
+            </div>
+            {hasCustomFields && (
+              <div className="rounded-lg border mt-3 mb-3">
+                <div className="flex items-center gap-2 border-b p-4 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
 
-                  <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-                    {Object.entries(customFields).map(([key, value]) => (
-                      <div key={key} className="rounded-lg border bg-muted/30 p-4">
-                        <div className="mb-2 text-sm font-medium">{key}</div>
+                <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                  {Object.entries(customFields).map(([key, value]) => (
+                    <div key={key} className="rounded-lg border bg-muted/30 p-4">
+                      <div className="mb-2 text-sm font-medium">{key}</div>
 
-                        <div className="break-words text-sm text-muted-foreground">
-                          {formatCustomFieldValue(value)}
-                        </div>
+                      <div className="break-words text-sm text-muted-foreground">
+                        {formatCustomFieldValue(value)}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!hasCustomFields && (
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
-
-                  <p className="text-sm text-muted-foreground">
-                    No custom fields available.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* CREATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ItemGroup.createdAt)}</p>
-                </div>
-
-                {/* UPDATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ItemGroup.updatedAt)}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
+            )}
 
-              {/* ID */}
-
+            {!hasCustomFields && (
               <div className="rounded-lg border p-4">
-                <div className="mb-2 font-semibold">ID</div>
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
 
-                <p className="break-all text-sm text-muted-foreground">
-                  {ItemGroup.id || "-"}
+                <p className="text-sm text-muted-foreground">
+                  No custom fields available.
                 </p>
               </div>
-            </DialogBody>
-          </ScrollArea>
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={closeDialog}>
-              Close
-            </Button>
-          </DialogFooter>
-        </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* CREATED */}
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Created Date
+                </div>
+
+                <p className="text-sm">{formatDate(ItemGroup.createdAt)}</p>
+              </div>
+
+              {/* UPDATED */}
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
+                </div>
+
+                <p className="text-sm">{formatDate(ItemGroup.updatedAt)}</p>
+              </div>
+            </div>
+
+            {/* ID */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 font-semibold">ID</div>
+
+              <p className="break-all text-sm text-muted-foreground">
+                {ItemGroup.id || "-"}
+              </p>
+            </div>
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={closeDialog}>
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

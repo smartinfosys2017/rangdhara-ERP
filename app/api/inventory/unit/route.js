@@ -146,6 +146,56 @@ export async function GET(request) {
 
       ...(updatedBy && { updateby: updatedBy }),
     };
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
+
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+    SELECT DISTINCT
+      u."id"::text AS "id"
+    FROM public."Unit" AS u
+    CROSS JOIN LATERAL jsonb_path_query(
+      u."customFields"::jsonb,
+      '$.**'
+    ) AS json_value(value)
+    WHERE
+      u."deletedAt" IS NULL
+      AND u."customFields" IS NOT NULL
+      AND jsonb_typeof(json_value.value) IN (
+        'string',
+        'number',
+        'boolean'
+      )
+      AND (json_value.value #>> '{}')
+          ILIKE ${`%${query}%`}
+  `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      // Replace OR so all search conditions work together.
+      where.OR = [
+        {
+          unitName: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          abbreviation: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
 
     // Fetch units and total count
     const [total, data] = await prisma.$transaction([

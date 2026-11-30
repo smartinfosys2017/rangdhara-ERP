@@ -957,9 +957,77 @@ export async function GET(request) {
         { status: 400 }
       );
     }
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
 
-    const where = filterResult.where;
+    let where = { ...filterResult.where };
 
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+    SELECT DISTINCT
+      ir."id" AS "id"
+    FROM public."ItemRates" AS ir
+    CROSS JOIN LATERAL jsonb_path_query(
+      ir."customFields"::jsonb,
+      '$.**'
+    ) AS json_value(value)
+    WHERE
+      ir."deletedAt" IS NULL
+      AND ir."customFields" IS NOT NULL
+      AND jsonb_typeof(json_value.value) IN (
+        'string',
+        'number',
+        'boolean'
+      )
+      AND (json_value.value #>> '{}')
+          ILIKE ${`%${query}%`}
+  `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      // Preserve existing AND conditions but extend their search OR
+      const existingAnd = Array.isArray(where.AND)
+        ? [...where.AND]
+        : where.AND
+          ? [where.AND]
+          : [];
+
+      const searchConditionIndex = existingAnd.findIndex(
+        (condition) => Array.isArray(condition.OR)
+      );
+
+      if (searchConditionIndex !== -1) {
+        existingAnd[searchConditionIndex] = {
+          ...existingAnd[searchConditionIndex],
+          OR: [
+            ...existingAnd[searchConditionIndex].OR,
+            {
+              id: {
+                in: customFieldIds,
+              },
+            },
+          ],
+        };
+      } else {
+        existingAnd.push({
+          OR: [
+            {
+              id: {
+                in: customFieldIds,
+              },
+            },
+          ],
+        });
+      }
+
+      where = {
+        ...where,
+        AND: existingAnd,
+      };
+    }
     // Fetch Item Rates
     const [total, itemRates] = await Promise.all([
       prisma.itemRates.count({ where }),

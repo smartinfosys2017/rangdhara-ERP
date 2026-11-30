@@ -164,6 +164,52 @@ const formatDate = (value) => {
     ? "-"
     : date.toLocaleDateString();
 };
+const parseCustomFields = (value) => {
+  if (!value) return {};
+
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  return typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+  return String(key)
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  if (Array.isArray(value)) {
+    return value.join(", ");
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+};
 export default function ItemMasterList() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
@@ -183,7 +229,7 @@ export default function ItemMasterList() {
     pageIndex: 0,
     pageSize: 10,
   });
-  const [sorting, setSorting] = useState([{ id: "createdAt", desc: true }]);
+  const [sorting, setSorting] = useState([{ id: "ItemName", asc: true }]);
 
   // SEARCH AND FILTERS
   const [searchInput, setSearchInput] = useState("");
@@ -480,7 +526,23 @@ export default function ItemMasterList() {
 
   const itemMasters = useMemo(() => data?.data || [], [data]);
   const totalRecords = Number(data?.pagination?.total || 0);
+  // ===================================================
+  // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+  // ===================================================
 
+  const customFieldKeys = useMemo(() => {
+    const keys = new Set();
+
+    itemMasters.forEach((location) => {
+      const customFields = parseCustomFields(location.customFields);
+
+      Object.keys(customFields).forEach((key) => {
+        keys.add(key);
+      });
+    });
+
+    return Array.from(keys);
+  }, [itemMasters]);
   const currentPageIds = useMemo(
     () => itemMasters.map((item) => String(item.id)),
     [itemMasters],
@@ -512,40 +574,82 @@ export default function ItemMasterList() {
     return result.data || [];
   }, [selectedIds, itemMasters, buildListParams]);
 
+
   const buildItemMasterExcel = useCallback((items) => {
     const rows = items.map((item) => ({
-      ID: item.id,
-      "Item Name": item.ItemName || "",
-      Description: item.Description || "",
-      Rate: item.rather ?? "",
+      ID: item.id || "",
+      "Item Name": item.ItemName || "-",
+      SKU: item.SKU || "-",
+      Barcode: item.Barcode || "-",
+      "Unit (Abbreviation)":
+        item.UnitName || item.unitName || "-",
+      "Item Group": item.GroupName || "-",
+      "Opening Balance": item.openingBalance ?? 0,
+      Warehouse: item.WarehouseName || "-",
+      Machine: item.MachineName || "-",
+      "Item Condition": item.ItemConditionName || "-",
+      "Brand / Manufacturer": getBrandNames(item),
+      "Brand Wise Restock Level": getBrandRestockLevels(item),
+      "Restock Level Type": item.RestockLevelType || "-",
+      "Applicable for Restock": getYesNo(
+        item.ApplicableForRelocateLevel,
+      ),
+      "Item Restock Level": item.ApplicableForRelocateLevel
+        ? item.RelocateLevel || "-"
+        : "-",
+      "Rate (₹)": item.rather ?? "-",
+      "Tax 1": item.Tax1 ?? "-",
+      "Tax 2": item.Tax2 ?? "-",
+      Description: item.Description || "-",
+      "Is Default": getYesNo(item.isDefault),
       Status: item.status ? "Active" : "Inactive",
-      Default: item.isDefault ? "Yes" : "No",
+      "Created By": item.createdByName || item.createby || "-",
       "Created Date": formatDate(item.createdAt),
-      "Created By": item.createdByName || "-",
+      "Updated By": item.updatedByName || item.updateby || "-",
       "Updated Date": formatDate(item.updatedAt),
-      "Updated By": item.updatedByName || "-",
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(rows);
 
     worksheet["!cols"] = [
-      { wch: 15 },
-      { wch: 30 },
-      { wch: 45 },
-      { wch: 12 },
-      { wch: 14 },
-      { wch: 12 },
-      { wch: 22 },
-      { wch: 25 },
-      { wch: 22 },
-      { wch: 25 },
+      { wch: 15 }, // ID
+      { wch: 28 }, // Item Name
+      { wch: 18 }, // SKU
+      { wch: 18 }, // Barcode
+      { wch: 22 }, // Unit
+      { wch: 24 }, // Item Group
+      { wch: 18 }, // Opening Balance
+      { wch: 22 }, // Warehouse
+      { wch: 22 }, // Machine
+      { wch: 22 }, // Item Condition
+      { wch: 30 }, // Brand
+      { wch: 35 }, // Brand Restock
+      { wch: 22 }, // Restock Type
+      { wch: 22 }, // Applicable
+      { wch: 20 }, // Restock Level
+      { wch: 15 }, // Rate
+      { wch: 12 }, // Tax 1
+      { wch: 12 }, // Tax 2
+      { wch: 40 }, // Description
+      { wch: 14 }, // Default
+      { wch: 14 }, // Status
+      { wch: 24 }, // Created By
+      { wch: 22 }, // Created Date
+      { wch: 24 }, // Updated By
+      { wch: 22 }, // Updated Date
     ];
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Item Master");
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      "Item Masters",
+    );
 
     return workbook;
   }, []);
+
 
   const handleExportExcel = useCallback(async () => {
     try {
@@ -570,8 +674,8 @@ export default function ItemMasterList() {
     }
   }, [getItemMasterReportRows, buildItemMasterExcel]);
 
+
   const handlePrintItemMasters = useCallback(async () => {
-    // Open the window first so the browser does not block it as a pop-up.
     const printWindow = window.open("", "_blank", "width=1200,height=800");
 
     if (!printWindow) {
@@ -608,56 +712,162 @@ export default function ItemMasterList() {
       const rows = items
         .map(
           (item) => `
-      <tr>
-        <td>${escapeHtml(item.id)}</td>
-        <td>${escapeHtml(item.ItemName)}</td>
-        <td>${escapeHtml(item.Description || "-")}</td>
-        <td>${escapeHtml(item.rather ?? "-")}</td>
-        <td>${item.status ? "Active" : "Inactive"}</td>
-        <td>${item.isDefault ? "Yes" : "No"}</td>
-        <td>${escapeHtml(formatDate(item.createdAt))}</td>
-        <td>${escapeHtml(item.createdByName || "-")}</td>
-        <td>${escapeHtml(formatDate(item.updatedAt))}</td>              
-        <td>${escapeHtml(item.updatedByName || "-")}</td>
-      </tr>`,
+          <tr>
+            <td>${escapeHtml(item.id)}</td>
+            <td>${escapeHtml(item.ItemName || "-")}</td>
+            <td>${escapeHtml(item.SKU || "-")}</td>
+            <td>${escapeHtml(item.Barcode || "-")}</td>
+            <td>${escapeHtml(item.UnitName || item.unitName || "-")}</td>
+            <td>${escapeHtml(item.GroupName || "-")}</td>
+            <td>${escapeHtml(item.openingBalance ?? 0)}</td>
+            <td>${escapeHtml(item.WarehouseName || "-")}</td>
+            <td>${escapeHtml(item.MachineName || "-")}</td>
+            <td>${escapeHtml(item.ItemConditionName || "-")}</td>
+            <td>${escapeHtml(getBrandNames(item))}</td>
+            <td>${escapeHtml(getBrandRestockLevels(item))}</td>
+            <td>${escapeHtml(item.RestockLevelType || "-")}</td>
+            <td>${escapeHtml(getYesNo(item.ApplicableForRelocateLevel))}</td>
+            <td>${escapeHtml(
+            item.ApplicableForRelocateLevel
+              ? item.RelocateLevel || "-"
+              : "-",
+          )}</td>
+            <td>${escapeHtml(item.rather ?? "-")}</td>
+            <td>${escapeHtml(item.Tax1 ?? "-")}</td>
+            <td>${escapeHtml(item.Tax2 ?? "-")}</td>
+            <td>${escapeHtml(item.Description || "-")}</td>
+            <td>${escapeHtml(getYesNo(item.isDefault))}</td>
+            <td>${item.status ? "Active" : "Inactive"}</td>
+            <td>${escapeHtml(item.createdByName || item.createby || "-")}</td>
+            <td>${escapeHtml(formatDate(item.createdAt))}</td>
+            <td>${escapeHtml(item.updatedByName || item.updateby || "-")}</td>
+            <td>${escapeHtml(formatDate(item.updatedAt))}</td>
+          </tr>
+        `,
         )
         .join("");
 
+      const headers = [
+        "ID",
+        "Item Name",
+        "SKU",
+        "Barcode",
+        "Unit (Abbreviation)",
+        "Item Group",
+        "Opening Balance",
+        "Warehouse",
+        "Machine",
+        "Item Condition",
+        "Brand / Manufacturer",
+        "Brand Wise Restock Level",
+        "Restock Level Type",
+        "Applicable for Restock",
+        "Item Restock Level",
+        "Rate (₹)",
+        "Tax 1",
+        "Tax 2",
+        "Description",
+        "Is Default",
+        "Status",
+        "Created By",
+        "Created Date",
+        "Updated By",
+        "Updated Date",
+      ];
+
+      const headerHtml = headers
+        .map((header) => `<th>${escapeHtml(header)}</th>`)
+        .join("");
+
       printWindow.document.open();
+
       printWindow.document.write(`
       <!doctype html>
       <html>
         <head>
-          <title>Item Report</title>
+          <title>Item Master Report</title>
           <meta charset="utf-8">
+
           <style>
-            body { font-family: Arial, sans-serif; padding: 24px; color: #222; }
-            h1 { font-size: 22px; margin-bottom: 6px; }
-            p { color: #555; font-size: 12px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-            th, td { border: 1px solid #ccc; padding: 8px; text-align: left; font-size: 11px; }
-            th { background: #f2f2f2; }
-            tr { break-inside: avoid; }
-            @media print { body { padding: 0; } }
+            body {
+              font-family: Arial, sans-serif;
+              padding: 24px;
+              color: #222;
+            }
+
+            h1 {
+              font-size: 22px;
+              margin-bottom: 6px;
+            }
+
+            p {
+              color: #555;
+              font-size: 12px;
+            }
+
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-top: 20px;
+            }
+
+            th, td {
+              border: 1px solid #ccc;
+              padding: 7px;
+              text-align: left;
+              font-size: 10px;
+              vertical-align: top;
+            }
+
+            th {
+              background: #f2f2f2;
+              font-weight: 600;
+            }
+
+            tr {
+              break-inside: avoid;
+            }
+
+            @media print {
+              @page {
+                size: landscape;
+                margin: 10mm;
+              }
+
+              body {
+                padding: 0;
+              }
+
+              table {
+                font-size: 9px;
+              }
+
+              th, td {
+                font-size: 9px;
+              }
+            }
           </style>
         </head>
+
         <body>
-          <h1>Item Report</h1>
-          <p>Generated: ${escapeHtml(new Date().toLocaleString())}</p>
+          <h1>Item Master Report</h1>
+
+          <p>
+            Generated: ${escapeHtml(new Date().toLocaleString())}
+          </p>
+
           <p>Total records: ${items.length}</p>
+
           <table>
             <thead>
-              <tr>
-                <th>ID</th><th>Item Name</th><th>Description</th><th>Rate</th>
-                <th>Status</th><th>Default</th>
-                <th>Created Date</th>
-                <th>Created By</th>
-                <th>Updated Date</th>
-                <th>Updated By</th>
-              </tr>
+              <tr>${headerHtml}</tr>
             </thead>
-            <tbody>${rows}</tbody>
+
+            <tbody>
+              ${rows}
+            </tbody>
           </table>
+
           <script>
             window.onload = function () {
               window.focus();
@@ -667,6 +877,7 @@ export default function ItemMasterList() {
         </body>
       </html>
     `);
+
       printWindow.document.close();
     } catch (error) {
       printWindow.close();
@@ -1686,6 +1897,59 @@ export default function ItemMasterList() {
           skeleton: <Skeleton className="h-7 w-20" />,
         },
       },
+      // ===================================================
+      // DYNAMIC CUSTOM FIELDS COLUMNS
+      // ===================================================
+      ...customFieldKeys.map((key) => ({
+        id: `customFields.${key}`,
+
+        accessorFn: (row) => {
+          const customFields = parseCustomFields(row.customFields);
+          return customFields[key];
+        },
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title={formatCustomFieldLabel(key)}
+            column={column}
+            visibility
+          />
+        ),
+        meta: {
+          headerTitle: formatCustomFieldLabel(key),
+        },
+        cell: ({ row }) => {
+          const customFields = parseCustomFields(
+            row.original.customFields
+          );
+
+          return (
+            <span
+              className="block max-w-[220px] truncate"
+              title={formatCustomFieldValue(customFields[key])}
+            >
+              {formatCustomFieldValue(customFields[key])}
+            </span>
+          );
+        },
+        size: 180,
+        enableSorting: false,
+      })),
+      {
+        accessorKey: "createdAt",
+        id: "createdAt",
+        header: ({ column }) => (
+          <DataGridColumnHeader title="Created Date" column={column} visibility />
+        ),
+        cell: ({ row }) => formatDate(row.original?.createdAt),
+        size: 150,
+        enableSorting: true,
+        enableHiding: true,
+        meta: {
+          headerTitle: "Created Date",
+          skeleton: <Skeleton className="h-7 w-24" />,
+        },
+      },
       {
         accessorKey: "createby",
         id: "createby",
@@ -1704,17 +1968,17 @@ export default function ItemMasterList() {
         },
       },
       {
-        accessorKey: "createdAt",
-        id: "createdAt",
+        accessorKey: "updatedAt",
+        id: "updatedAt",
         header: ({ column }) => (
-          <DataGridColumnHeader title="Created Date" column={column} visibility />
+          <DataGridColumnHeader title="Updated Date" column={column} visibility />
         ),
-        cell: ({ row }) => formatDate(row.original?.createdAt),
+        cell: ({ row }) => formatDate(row.original?.updatedAt),
         size: 150,
         enableSorting: true,
         enableHiding: true,
         meta: {
-          headerTitle: "Created Date",
+          headerTitle: "Updated Date",
           skeleton: <Skeleton className="h-7 w-24" />,
         },
       },
@@ -1732,21 +1996,6 @@ export default function ItemMasterList() {
         enableHiding: true,
         meta: {
           headerTitle: "Updated By",
-          skeleton: <Skeleton className="h-7 w-24" />,
-        },
-      },
-      {
-        accessorKey: "updatedAt",
-        id: "updatedAt",
-        header: ({ column }) => (
-          <DataGridColumnHeader title="Updated Date" column={column} visibility />
-        ),
-        cell: ({ row }) => formatDate(row.original?.updatedAt),
-        size: 150,
-        enableSorting: true,
-        enableHiding: true,
-        meta: {
-          headerTitle: "Updated Date",
           skeleton: <Skeleton className="h-7 w-24" />,
         },
       },
@@ -1845,6 +2094,7 @@ export default function ItemMasterList() {
       bulkLoading,
       toggleCurrentPageSelection,
       toggleRowSelection,
+      customFieldKeys,
       canView,
       canEdit,
       canManage,

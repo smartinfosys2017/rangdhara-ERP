@@ -13,7 +13,7 @@ function generateReferenceCode() {
 // =========================================================
 // GET
 //
-// GET /api/settings/support/department
+// GET /api/hr/departments
 //
 // Supported:
 // ?page=1
@@ -281,7 +281,7 @@ export async function POST(request) {
       event: "create",
       userId: user?.id ? String(user.id) : null,
       entityId: String(department.id),
-      entityType: "settings.support.department",
+      entityType: "hr.department",
       referenceCode,
       description: `Department created: ${department.name}`,
       ipAddress:
@@ -445,7 +445,7 @@ export async function PUT(request) {
       event: "update",
       userId: user?.id ? String(user.id) : null,
       entityId: String(department.id),
-      entityType: "settings.support.department",
+      entityType: "hr.department",
       referenceCode,
       description: `Department updated: ${department.name}`,
       ipAddress:
@@ -562,7 +562,7 @@ export async function DELETE(request) {
       event: "delete",
       userId: user?.id ? String(user.id) : null,
       entityId: String(department.id),
-      entityType: "settings.support.department",
+      entityType: "hr.department",
       referenceCode,
       description: `Department deleted: ${department.name}`,
       ipAddress:

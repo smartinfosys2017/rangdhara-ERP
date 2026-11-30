@@ -412,6 +412,10 @@ export default function AddStaffDialog({
   const [selectedRoleId, setSelectedRoleId] = useState("");
 
   const [permissions, setPermissions] = useState({});
+  const [departments, setDepartments] = useState([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
+  const [selectedDepartmentIds, setSelectedDepartmentIds] = useState([]);
+  const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
 
   /* =========================================================
      INITIAL ROLE DATA FROM PROP
@@ -520,6 +524,30 @@ export default function AddStaffDialog({
     }
   };
 
+  const fetchDepartments = async () => {
+    try {
+      setDepartmentsLoading(true);
+
+      const response = await fetch("/api/hr/departments?page=1&limit=1000", {
+        method: "GET",
+        cache: "no-store",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data?.message || data?.error || "Unable to load departments");
+      }
+
+      setDepartments(Array.isArray(data?.data) ? data.data : []);
+    } catch (error) {
+      console.error("GET DEPARTMENTS ERROR:", error);
+      alert(error?.message || "Unable to load departments.");
+    } finally {
+      setDepartmentsLoading(false);
+    }
+  };
+
   /* =========================================================
      LOAD FORM
 ========================================================= */
@@ -613,6 +641,12 @@ export default function AddStaffDialog({
         setRoleList([]);
         setRolesLoaded(false);
       }
+
+      const existingDepartmentIds = Array.isArray(staff.departmentIds)
+        ? staff.departmentIds.map(String)
+        : [];
+
+      setSelectedDepartmentIds(existingDepartmentIds);
     } else {
       /* =====================================================
          ADD STAFF
@@ -633,7 +667,9 @@ export default function AddStaffDialog({
       setRoleList([]);
 
       setRolesLoaded(false);
+      setSelectedDepartmentIds([]);
     }
+    fetchDepartments();
   }, [open, staff]);
 
   /* =========================================================
@@ -829,6 +865,22 @@ export default function AddStaffDialog({
     });
   };
 
+  const toggleDepartment = (departmentId) => {
+    const id = String(departmentId);
+
+    setSelectedDepartmentIds((previous) =>
+      previous.includes(id)
+        ? previous.filter((item) => item !== id)
+        : [...previous, id],
+    );
+  };
+
+  const removeDepartment = (departmentId) => {
+    setSelectedDepartmentIds((previous) =>
+      previous.filter((id) => id !== String(departmentId)),
+    );
+  };
+
   /* =========================================================
      UPDATE FORM
   ========================================================= */
@@ -1004,7 +1056,10 @@ export default function AddStaffDialog({
       formData.append("email", form.email.trim().toLowerCase());
 
       formData.append("phone", form.phone || "");
-
+      formData.append(
+        "departmentIdsJson",
+        JSON.stringify(selectedDepartmentIds),
+      );
       /* ===================================================
            HOURLY RATE
         =================================================== */
@@ -1482,6 +1537,94 @@ export default function AddStaffDialog({
                   </div>
 
                   <div className="min-w-0">
+                    <Label>Departments</Label>
+
+                    <div className="relative mt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full justify-between font-normal"
+                        onClick={() =>
+                          setDepartmentDropdownOpen((previous) => !previous)
+                        }
+                        disabled={departmentsLoading}
+                      >
+                        <span className="truncate">
+                          {departmentsLoading
+                            ? "Loading departments..."
+                            : selectedDepartmentIds.length > 0
+                              ? `${selectedDepartmentIds.length} department(s) selected`
+                              : "Select departments"}
+                        </span>
+
+                        <Users className="ml-2 size-4 shrink-0 text-muted-foreground" />
+                      </Button>
+
+                      {departmentDropdownOpen && (
+                        <div className="absolute z-50 mt-2 max-h-60 w-full overflow-y-auto rounded-md border bg-popover p-2 shadow-md">
+                          {departments.length > 0 ? (
+                            departments.map((department) => {
+                              const id = String(department.id);
+                              const checked = selectedDepartmentIds.includes(id);
+
+                              return (
+                                <label
+                                  key={id}
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 hover:bg-muted"
+                                >
+                                  <Checkbox
+                                    checked={checked}
+                                    onCheckedChange={() => toggleDepartment(id)}
+                                  />
+
+                                  <span className="text-sm">
+                                    {department.name}
+                                  </span>
+                                </label>
+                              );
+                            })
+                          ) : (
+                            <p className="px-2 py-3 text-center text-sm text-muted-foreground">
+                              No departments available
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedDepartmentIds.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {selectedDepartmentIds.map((id) => {
+                          const department = departments.find(
+                            (item) => String(item.id) === id,
+                          );
+
+                          if (!department) return null;
+
+                          return (
+                            <Badge
+                              key={id}
+                              variant="secondary"
+                              className="gap-1"
+                            >
+                              {department.name}
+
+                              <button
+                                type="button"
+                                onClick={() => removeDepartment(id)}
+                                className="ml-1 rounded-full hover:text-destructive"
+                                aria-label={`Remove ${department.name}`}
+                              >
+                                ×
+                              </button>
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0">
                     <Label>Timezone</Label>
                     <Input
                       value={form.timezone}
@@ -1857,7 +2000,7 @@ export default function AddStaffDialog({
                                 {modulePermissions.map((permission) => {
                                   const slug = normalizePermissionSlug(
                                     permission?.slug ??
-                                      permission?.permissionSlug,
+                                    permission?.permissionSlug,
                                   );
 
                                   const checked = Boolean(
@@ -1904,7 +2047,7 @@ export default function AddStaffDialog({
                               {modulePermissions.map((permission) => {
                                 const slug = normalizePermissionSlug(
                                   permission?.slug ??
-                                    permission?.permissionSlug,
+                                  permission?.permissionSlug,
                                 );
 
                                 const checked = Boolean(

@@ -161,7 +161,7 @@ const DepartmentList = () => {
 
             entityName: departmentName || null,
 
-            url: "/setup/settings/support/department",
+            url: "/hr/departments",
           }),
 
           cache: "no-store",
@@ -257,7 +257,7 @@ const DepartmentList = () => {
     });
 
     const response = await apiFetch(
-      `/api/settings/support/department?${params.toString()}`,
+      `/api/hr/departments?${params.toString()}`,
     );
 
     if (!response.ok) {

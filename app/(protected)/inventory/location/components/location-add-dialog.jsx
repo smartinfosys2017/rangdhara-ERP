@@ -352,6 +352,7 @@ export default function LocationAddDialog({
               </div>
 
               <LocationCustomFields
+                moduleKey="location"
                 values={customFields}
                 onChange={setCustomFields}
                 onFieldsLoaded={(loadedFields) => {

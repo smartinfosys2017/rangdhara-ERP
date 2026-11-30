@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   Popover,
   PopoverContent,
@@ -477,275 +477,270 @@ export default function ItemGroupAddDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) handleClose();
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              {item ? "Edit Item Group" : "Add Item Group"}
-            </DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) handleClose(); }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-            <DialogDescription>
-              {item
-                ? "Update item group information."
-                : "Create a new item group."}
-            </DialogDescription>
-          </DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            {item ? "Edit Item Group" : "Add Item Group"}
+          </DialogTitle>
 
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
-              {/* GROUP NAME */}
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Group Name <span className="text-destructive">*</span>
-                </label>
+          <DialogDescription>
+            {item
+              ? "Update item group information."
+              : "Create a new item group."}
+          </DialogDescription>
+        </DialogHeader>
 
-                <Input
-                  value={form.groupName}
-                  placeholder="Enter group name"
-                  onChange={(e) => updateField("groupName", e.target.value)}
-                />
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
+            {/* GROUP NAME */}
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Group Name <span className="text-destructive">*</span>
+              </label>
 
-                {errors.groupName && (
-                  <p className="mt-1 text-xs text-destructive">
-                    {errors.groupName}
-                  </p>
-                )}
-              </div>
+              <Input
+                value={form.groupName}
+                placeholder="Enter group name"
+                onChange={(e) => updateField("groupName", e.target.value)}
+              />
 
-              {/* PARENT CATEGORY */}
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Parent Category
-                </label>
+              {errors.groupName && (
+                <p className="mt-1 text-xs text-destructive">
+                  {errors.groupName}
+                </p>
+              )}
+            </div>
 
-                <Popover
-                  open={parentDropdownOpen}
-                  onOpenChange={(value) => {
-                    setParentDropdownOpen(value);
+            {/* PARENT CATEGORY */}
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Parent Category
+              </label>
 
-                    if (!value) {
-                      setParentSearch("");
-                    }
-                  }}
-                >
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      role="combobox"
-                      aria-expanded={parentDropdownOpen}
-                      disabled={categoriesLoading}
-                      className="w-full justify-between font-normal"
-                    >
-                      <span className="truncate">
-                        {categoriesLoading
-                          ? "Loading categories..."
-                          : form.parentId
-                            ? selectedParent?.groupName ||
-                              "Select parent category"
-                            : "Root (No Parent)"}
-                      </span>
+              <Popover
+                open={parentDropdownOpen}
+                onOpenChange={(value) => {
+                  setParentDropdownOpen(value);
 
-                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-
-                  <PopoverContent
-                    align="start"
-                    className="w-[var(--radix-popover-trigger-width)] p-0"
+                  if (!value) {
+                    setParentSearch("");
+                  }
+                }}
+              >
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={parentDropdownOpen}
+                    disabled={categoriesLoading}
+                    className="w-full justify-between font-normal"
                   >
-                    {/* SEARCH */}
-                    <div className="flex items-center border-b px-3">
-                      <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      {categoriesLoading
+                        ? "Loading categories..."
+                        : form.parentId
+                          ? selectedParent?.groupName ||
+                          "Select parent category"
+                          : "Root (No Parent)"}
+                    </span>
 
-                      <Input
-                        value={parentSearch}
-                        onChange={(e) => setParentSearch(e.target.value)}
-                        placeholder="Search category..."
-                        className="h-10 border-0 shadow-none focus-visible:ring-0"
-                      />
-                    </div>
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                  </Button>
+                </PopoverTrigger>
 
-                    {/* SCROLLABLE CATEGORY LIST */}
-                    <div
-                      className="max-h-56 overflow-y-auto overscroll-contain"
-                      onScroll={handleCategoryScroll}
-                    >
-                      <div className="p-1">
-                        {/* ROOT CATEGORY */}
-                        <button
-                          type="button"
-                          onClick={() => handleParentSelect(null)}
-                          className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
-                        >
-                          <span>Root (No Parent)</span>
+                <PopoverContent
+                  align="start"
+                  className="w-[var(--radix-popover-trigger-width)] p-0"
+                >
+                  {/* SEARCH */}
+                  <div className="flex items-center border-b px-3">
+                    <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
 
-                          {!form.parentId && <Check className="h-4 w-4" />}
-                        </button>
+                    <Input
+                      value={parentSearch}
+                      onChange={(e) => setParentSearch(e.target.value)}
+                      placeholder="Search category..."
+                      className="h-10 border-0 shadow-none focus-visible:ring-0"
+                    />
+                  </div>
 
-                        {/* CATEGORY OPTIONS */}
-                        {filteredParentOptions.length > 0 ? (
-                          filteredParentOptions.map((category) => (
-                            <button
-                              key={category.id}
-                              type="button"
-                              onClick={() => handleParentSelect(category.id)}
-                              className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                  {/* SCROLLABLE CATEGORY LIST */}
+                  <div
+                    className="max-h-56 overflow-y-auto overscroll-contain"
+                    onScroll={handleCategoryScroll}
+                  >
+                    <div className="p-1">
+                      {/* ROOT CATEGORY */}
+                      <button
+                        type="button"
+                        onClick={() => handleParentSelect(null)}
+                        className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
+                      >
+                        <span>Root (No Parent)</span>
+
+                        {!form.parentId && <Check className="h-4 w-4" />}
+                      </button>
+
+                      {/* CATEGORY OPTIONS */}
+                      {filteredParentOptions.length > 0 ? (
+                        filteredParentOptions.map((category) => (
+                          <button
+                            key={category.id}
+                            type="button"
+                            onClick={() => handleParentSelect(category.id)}
+                            className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                          >
+                            <span
+                              className="truncate"
+                              style={{
+                                paddingLeft: `${category.level * 16}px`,
+                              }}
                             >
-                              <span
-                                className="truncate"
-                                style={{
-                                  paddingLeft: `${category.level * 16}px`,
-                                }}
-                              >
-                                {category.level > 0 && (
-                                  <span className="mr-1 text-muted-foreground">
-                                    {Array(category.level).fill("—").join(" ")}
-                                  </span>
-                                )}
-
-                                {category.groupName}
-                              </span>
-
-                              {form.parentId === category.id && (
-                                <Check className="ml-2 h-4 w-4 shrink-0" />
+                              {category.level > 0 && (
+                                <span className="mr-1 text-muted-foreground">
+                                  {Array(category.level).fill("—").join(" ")}
+                                </span>
                               )}
-                            </button>
-                          ))
-                        ) : (
-                          <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                            {categoriesLoading
-                              ? "Loading categories..."
-                              : "No categories found."}
-                          </p>
-                        )}
 
-                        {/* LOADING MORE */}
-                        {loadingMoreCategories && (
-                          <p className="py-3 text-center text-xs text-muted-foreground">
-                            Loading more categories...
-                          </p>
-                        )}
+                              {category.groupName}
+                            </span>
 
-                        {/* END OF LIST */}
-                        {!hasMoreCategories && categories.length > 0 && (
-                          <p className="py-3 text-center text-xs text-muted-foreground">
-                            All categories loaded.
-                          </p>
-                        )}
+                            {form.parentId === category.id && (
+                              <Check className="ml-2 h-4 w-4 shrink-0" />
+                            )}
+                          </button>
+                        ))
+                      ) : (
+                        <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                          {categoriesLoading
+                            ? "Loading categories..."
+                            : "No categories found."}
+                        </p>
+                      )}
 
-                        {/* INITIAL EMPTY STATE */}
-                        {!categoriesLoading && categories.length === 0 && (
-                          <p className="px-3 py-4 text-center text-sm text-muted-foreground">
-                            No categories available.
-                          </p>
-                        )}
-                      </div>
+                      {/* LOADING MORE */}
+                      {loadingMoreCategories && (
+                        <p className="py-3 text-center text-xs text-muted-foreground">
+                          Loading more categories...
+                        </p>
+                      )}
+
+                      {/* END OF LIST */}
+                      {!hasMoreCategories && categories.length > 0 && (
+                        <p className="py-3 text-center text-xs text-muted-foreground">
+                          All categories loaded.
+                        </p>
+                      )}
+
+                      {/* INITIAL EMPTY STATE */}
+                      {!categoriesLoading && categories.length === 0 && (
+                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                          No categories available.
+                        </p>
+                      )}
                     </div>
-                  </PopoverContent>
-                </Popover>
+                  </div>
+                </PopoverContent>
+              </Popover>
 
-                {errors.parentId && (
-                  <p className="mt-1 text-xs text-destructive">
-                    {errors.parentId}
-                  </p>
-                )}
-              </div>
+              {errors.parentId && (
+                <p className="mt-1 text-xs text-destructive">
+                  {errors.parentId}
+                </p>
+              )}
+            </div>
 
-              {/* DESCRIPTION */}
+            {/* DESCRIPTION */}
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Description
+              </label>
+
+              <Textarea
+                rows={4}
+                placeholder="Enter description"
+                value={form.description}
+                onChange={(e) => updateField("description", e.target.value)}
+              />
+            </div>
+
+            {/* STATUS */}
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Status <span className="text-destructive">*</span>
+              </label>
+
+              <Select
+                value={form.status}
+                onValueChange={(value) => updateField("status", value)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value="true">Active</SelectItem>
+                  <SelectItem value="false">Inactive</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* DEFAULT */}
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Default Group <span className="text-destructive">*</span>
+              </label>
+
+              <Select
+                value={form.isDefault}
+                onValueChange={(value) => updateField("isDefault", value)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value="true">Yes</SelectItem>
+                  <SelectItem value="false">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* CUSTOM FIELDS */}
+            <div className="space-y-4 border-t pt-5">
               <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Description
-                </label>
+                <h3 className="text-base font-semibold">Custom Fields</h3>
 
-                <Textarea
-                  rows={4}
-                  placeholder="Enter description"
-                  value={form.description}
-                  onChange={(e) => updateField("description", e.target.value)}
-                />
+                <p className="text-sm text-muted-foreground">
+                  Additional item group information.
+                </p>
               </div>
 
-              {/* STATUS */}
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Status <span className="text-destructive">*</span>
-                </label>
+              <ItemGroupCustomFields
+                moduleKey="item_group"
+                values={customFields}
+                onChange={setCustomFields}
+                onFieldsLoaded={(loadedFields) => {
+                  setCustomFieldDefinitions(loadedFields);
+                  setCustomFieldsReady(true);
+                }}
+              />
+            </div>
+          </DialogBody>
+        </ScrollArea>
 
-                <Select
-                  value={form.status}
-                  onValueChange={(value) => updateField("status", value)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
+        <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" onClick={handleClose}>
+            Close
+          </Button>
 
-                  <SelectContent>
-                    <SelectItem value="true">Active</SelectItem>
-                    <SelectItem value="false">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* DEFAULT */}
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Default Group <span className="text-destructive">*</span>
-                </label>
-
-                <Select
-                  value={form.isDefault}
-                  onValueChange={(value) => updateField("isDefault", value)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    <SelectItem value="true">Yes</SelectItem>
-                    <SelectItem value="false">No</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* CUSTOM FIELDS */}
-              <div className="space-y-4 border-t pt-5">
-                <div>
-                  <h3 className="text-base font-semibold">Custom Fields</h3>
-
-                  <p className="text-sm text-muted-foreground">
-                    Additional item group information.
-                  </p>
-                </div>
-
-                <ItemGroupCustomFields
-                  values={customFields}
-                  onChange={setCustomFields}
-                  onFieldsLoaded={(loadedFields) => {
-                    setCustomFieldDefinitions(loadedFields);
-                    setCustomFieldsReady(true);
-                  }}
-                />
-              </div>
-            </DialogBody>
-          </ScrollArea>
-
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={handleClose}>
-              Close
-            </Button>
-
-            <Button type="button" onClick={handleSave}>
-              Save
-            </Button>
-          </DialogFooter>
-        </div>
+          <Button type="button" onClick={handleSave}>
+            Save
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

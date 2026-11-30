@@ -2,7 +2,16 @@
 
 import { useMemo, useRef, useState } from "react";
 
-import { FileIcon, ImageIcon, LoaderCircle, Upload, X } from "lucide-react";
+import { format } from "date-fns";
+
+import {
+  FileIcon,
+  ImageIcon,
+  LoaderCircle,
+  Upload,
+  X,
+  Calendar as CalendarIcon,
+} from "lucide-react";
 
 import { toast } from "sonner";
 
@@ -11,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { MultiSelect } from "@/components/ui/multi-select";
 
 import {
   Select,
@@ -19,6 +29,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+
+import { Calendar } from "@/components/ui/calendar";
+
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 import { apiFetch } from "@/lib/api";
 
@@ -49,6 +71,36 @@ export const VALID_TYPES = [
   "multi_attachment",
   "image",
   "multi_image",
+];
+
+/*
+|--------------------------------------------------------------------------
+| TIME SLOTS
+|--------------------------------------------------------------------------
+*/
+
+const TIME_SLOTS = [
+  "08:00",
+  "08:30",
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+  "13:00",
+  "13:30",
+  "14:00",
+  "14:30",
+  "15:00",
+  "15:30",
+  "16:00",
+  "16:30",
+  "17:00",
+  "17:30",
+  "18:00",
 ];
 
 /*
@@ -208,6 +260,182 @@ function isImageUrl(url) {
   const cleanUrl = String(url).split("?")[0].toLowerCase();
 
   return /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(cleanUrl);
+}
+
+/*
+|--------------------------------------------------------------------------
+| PARSE DATE VALUE
+|--------------------------------------------------------------------------
+*/
+
+function parseDateValue(value) {
+  if (!value) return undefined;
+
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
+
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/*
+|--------------------------------------------------------------------------
+| DATE PICKER
+|--------------------------------------------------------------------------
+*/
+
+function DatePicker({
+  value,
+  onChange,
+  disabled = false,
+  placeholder = "Select date",
+}) {
+  const selectedDate = parseDateValue(value);
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled}
+          className="w-full justify-start text-left font-normal"
+        >
+          <CalendarIcon className="mr-2 size-4" />
+
+          {selectedDate ? (
+            format(selectedDate, "dd/MM/yyyy")
+          ) : (
+            <span className="text-muted-foreground">{placeholder}</span>
+          )}
+
+          {selectedDate && !disabled && (
+            <X
+              className="ml-auto size-4 text-muted-foreground"
+              onClick={(event) => {
+                event.stopPropagation();
+                onChange("");
+              }}
+            />
+          )}
+        </Button>
+      </PopoverTrigger>
+
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={selectedDate}
+          onSelect={(date) => onChange(date ? format(date, "yyyy-MM-dd") : "")}
+          initialFocus
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/*
+|--------------------------------------------------------------------------
+| DATE TIME PICKER
+|--------------------------------------------------------------------------
+*/
+
+function DateTimePicker({
+  value,
+  onChange,
+  disabled = false,
+  placeholder = "Pick a date and time",
+  disableFuture = false,
+}) {
+  const today = new Date();
+
+  const selectedDate = value ? parseDateValue(value) : undefined;
+
+  const selectedTime = value?.includes("T") ? value.slice(11, 16) : undefined;
+
+  const todayKey = format(today, "yyyy-MM-dd");
+  const nowTime = format(today, "HH:mm");
+
+  const isToday =
+    selectedDate && format(selectedDate, "yyyy-MM-dd") === todayKey;
+
+  const handleDateChange = (newDate) => {
+    if (!newDate) return;
+
+    onChange(`${format(newDate, "yyyy-MM-dd")}T${selectedTime || "10:00"}`);
+  };
+
+  const handleTimeChange = (newTime) => {
+    if (!selectedDate) return;
+
+    onChange(`${format(selectedDate, "yyyy-MM-dd")}T${newTime}`);
+  };
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full justify-start text-left font-normal"
+          disabled={disabled}
+        >
+          <CalendarIcon className="mr-2 size-4" />
+
+          {selectedDate ? (
+            `${format(selectedDate, "PPP")} - ${selectedTime || "Select time"}`
+          ) : (
+            <span className="text-muted-foreground">{placeholder}</span>
+          )}
+        </Button>
+      </PopoverTrigger>
+
+      <PopoverContent className="w-auto p-0" align="start">
+        <div className="flex max-sm:flex-col">
+          <Calendar
+            mode="single"
+            selected={selectedDate}
+            onSelect={handleDateChange}
+            disabled={disableFuture ? [{ after: today }] : undefined}
+            className="p-2 sm:pe-5"
+          />
+
+          <div className="relative w-full sm:w-40 max-sm:h-48">
+            <div className="absolute inset-0 py-4 max-sm:border-t">
+              <ScrollArea className="h-full sm:border-s">
+                <div className="space-y-3">
+                  <div className="flex h-5 shrink-0 items-center px-5">
+                    <p className="text-sm font-medium">
+                      {selectedDate
+                        ? format(selectedDate, "EEEE, d")
+                        : "Pick a date"}
+                    </p>
+                  </div>
+
+                  <div className="grid gap-1.5 px-5 max-sm:grid-cols-2">
+                    {TIME_SLOTS.map((slot) => (
+                      <Button
+                        key={slot}
+                        type="button"
+                        variant={selectedTime === slot ? "primary" : "outline"}
+                        size="sm"
+                        className="w-full"
+                        disabled={
+                          disabled ||
+                          !selectedDate ||
+                          (disableFuture && isToday && slot > nowTime)
+                        }
+                        onClick={() => handleTimeChange(slot)}
+                      >
+                        {slot}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              </ScrollArea>
+            </div>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /*
@@ -421,7 +649,6 @@ export default function CustomFieldInput({
   const removeExisting = (url) => {
     if (multiple) {
       onChange(normalizeArray(value).filter((item) => item !== url));
-
       return;
     }
 
@@ -534,7 +761,11 @@ export default function CustomFieldInput({
           flex min-h-28 flex-col items-center justify-center
           rounded-lg border border-dashed p-5 text-center
           transition hover:bg-muted/50
-          ${disabled || uploading ? "cursor-not-allowed opacity-60" : "cursor-pointer"}
+          ${
+            disabled || uploading
+              ? "cursor-not-allowed opacity-60"
+              : "cursor-pointer"
+          }
         `}
         onClick={() => {
           if (!disabled && !uploading) {
@@ -671,7 +902,7 @@ export default function CustomFieldInput({
           : [...selectedValues, normalizedOption];
       } else {
         updatedValues = selectedValues.filter(
-          (item) => item !== normalizedOption
+          (item) => item !== normalizedOption,
         );
       }
 
@@ -699,9 +930,7 @@ export default function CustomFieldInput({
                   disabled={disabled}
                 />
 
-                <span className="text-sm select-none">
-                  {option.label}
-                </span>
+                <span className="select-none text-sm">{option.label}</span>
               </label>
             );
           })}
@@ -749,7 +978,6 @@ export default function CustomFieldInput({
           value={value ? String(value) : ""}
           onValueChange={onChange}
           disabled={disabled}
-          required={required}
         >
           <SelectTrigger>
             <SelectValue placeholder={field?.placeholder || "Select"} />
@@ -775,37 +1003,20 @@ export default function CustomFieldInput({
 
   if (type === "multiselect") {
     const options = getFieldOptions(field);
+
     const selectedValues = normalizeArray(value).map(String);
 
     return (
       <div className="space-y-2">
         {renderLabel()}
 
-        <select
-          multiple
+        <MultiSelect
+          options={options}
           value={selectedValues}
+          onValueChange={onChange}
+          placeholder={field?.placeholder || "Select options"}
           disabled={disabled}
-          required={required}
-          onChange={(event) => {
-            const selected = Array.from(
-              event.target.selectedOptions,
-              (option) => option.value,
-            );
-
-            onChange(selected);
-          }}
-          className="flex min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-        >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-
-        <p className="text-xs text-muted-foreground">
-          Hold Ctrl (Windows) or Command (Mac) to select multiple options.
-        </p>
+        />
       </div>
     );
   }
@@ -823,26 +1034,28 @@ export default function CustomFieldInput({
       <div className="space-y-2">
         {renderLabel()}
 
-        <div className="flex flex-wrap gap-4">
+        <RadioGroup
+          value={String(value ?? "")}
+          onValueChange={onChange}
+          disabled={disabled}
+          className="flex flex-wrap gap-4"
+        >
           {options.map((option) => (
-            <label
-              key={option.value}
-              className="flex cursor-pointer items-center gap-2 text-sm"
-            >
-              <input
-                type="radio"
-                name={`custom-field-${field.id}`}
+            <div key={option.value} className="flex items-center gap-2">
+              <RadioGroupItem
                 value={option.value}
-                checked={String(value ?? "") === option.value}
-                onChange={() => onChange(option.value)}
-                disabled={disabled}
-                required={required}
+                id={`custom-field-${field?.id}-${option.value}`}
               />
 
-              {option.label}
-            </label>
+              <Label
+                htmlFor={`custom-field-${field?.id}-${option.value}`}
+                className="cursor-pointer text-sm font-normal"
+              >
+                {option.label}
+              </Label>
+            </div>
           ))}
-        </div>
+        </RadioGroup>
       </div>
     );
   }
@@ -858,12 +1071,11 @@ export default function CustomFieldInput({
       <div className="space-y-2">
         {renderLabel()}
 
-        <Input
-          type="date"
+        <DatePicker
           value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={onChange}
           disabled={disabled}
-          required={required}
+          placeholder={field?.placeholder || "Select date"}
         />
       </div>
     );
@@ -902,12 +1114,11 @@ export default function CustomFieldInput({
       <div className="space-y-2">
         {renderLabel()}
 
-        <Input
-          type="datetime-local"
+        <DateTimePicker
           value={value ?? ""}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={onChange}
           disabled={disabled}
-          required={required}
+          placeholder={field?.placeholder || "Pick a date and time"}
         />
       </div>
     );

@@ -593,7 +593,34 @@ export async function GET(request) {
       const matchingTypeIds = idsMatching(itemTypeMap);
       const matchingTransactionIds = idsMatching(transactionTypeMap);
       const matchingStaffIds = idsMatching(staffMap);
+      // Dynamic custom field search
+      const customFieldMatches = await prisma.$queryRaw`
+  SELECT DISTINCT
+    ir."id" AS "id"
+  FROM public."IssueReceipt" AS ir
+  CROSS JOIN LATERAL jsonb_path_query(
+    ir."customFields"::jsonb,
+    '$.**'
+  ) AS json_value(value)
+  WHERE
+    ir."deletedAt" IS NULL
+    AND ir."customFields" IS NOT NULL
+    AND jsonb_typeof(json_value.value) IN (
+      'string',
+      'number',
+      'boolean'
+    )
+    AND (json_value.value #>> '{}')
+        ILIKE ${`%${query}%`}
+`;
 
+      const customFieldIds = customFieldMatches.map((item) => item.id);
+
+      if (customFieldIds.length) {
+        orConditions.push({
+          id: { in: customFieldIds },
+        });
+      }
       if (matchingGroupIds.length) {
         orConditions.push({
           ItemGroupid: { in: matchingGroupIds },

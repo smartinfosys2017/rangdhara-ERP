@@ -231,223 +231,209 @@ export default function ItemRateViewDialog({
   // =======================================================
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-          {/* HEADER */}
+        <DialogHeader>
+          <DialogTitle>Item Rate Details</DialogTitle>
 
-          <DialogHeader>
-            <DialogTitle>Item Rate Details</DialogTitle>
+          <DialogDescription>
+            View complete item rate information.
+          </DialogDescription>
+        </DialogHeader>
 
-            <DialogDescription>
-              View complete item rate information.
-            </DialogDescription>
-          </DialogHeader>
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
 
-           <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
+            {/* ITEM NAME */}
 
-              {/* ITEM NAME */}
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Package className="h-4 w-4" />
+                Item Name
+              </div>
+
+              <p className="text-sm break-words">
+                {ItemRate.ItemName ||
+                  ItemRate.itemMaster?.ItemName ||
+                  getItemName(ItemRate.ItemMasterid)}
+              </p>
+            </div>
+
+            {/* ITEM GROUP + UNIT */}
+
+            <div className="grid grid-cols-2 gap-4">
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Package className="h-4 w-4" />
-                  Item Name
+                  <Layers className="h-4 w-4" />
+                  Item Group
                 </div>
 
                 <p className="text-sm break-words">
-                  {ItemRate.ItemName ||
-                    ItemRate.itemMaster?.ItemName ||
-                    getItemName(ItemRate.ItemMasterid)}
+                  {ItemRate.groupName ||
+                    ItemRate.itemGroup?.groupName ||
+                    getItemGroupName(ItemRate.ItemGroupid)}
                 </p>
               </div>
 
-              {/* ITEM GROUP + UNIT */}
-
-              <div className="grid grid-cols-2 gap-4">
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Layers className="h-4 w-4" />
-                    Item Group
-                  </div>
-
-                  <p className="text-sm break-words">
-                    {ItemRate.groupName ||
-                      ItemRate.itemGroup?.groupName ||
-                      getItemGroupName(ItemRate.ItemGroupid)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Ruler className="h-4 w-4" />
-                    Unit
-                  </div>
-
-                  <p className="text-sm break-words">
-                    {ItemRate.unitName ||
-                      ItemRate.unit?.unitName
-                        ? `${ItemRate.unit?.unitName || ItemRate.unitName}${
-                            ItemRate.unit?.abbreviation ||
-                            ItemRate.abbreviation
-                              ? ` (${ItemRate.unit?.abbreviation || ItemRate.abbreviation})`
-                              : ""
-                          }`
-                        : getUnitName(ItemRate.Unitid)}
-                  </p>
-                </div>
-
-              </div>
-
-              {/* BRAND / MANUFACTURER */}
-
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Building2 className="h-4 w-4" />
-                  Brand / Manufacturer
+                  <Ruler className="h-4 w-4" />
+                  Unit
                 </div>
 
                 <p className="text-sm break-words">
-                  {ItemRate.BrandManufacturerName ||
-                    ItemRate.brandManufacturerName ||
-                    getBrandName(ItemRate.BrandManufacturerid)}
+                  {ItemRate.unitName ||
+                    ItemRate.unit?.unitName
+                    ? `${ItemRate.unit?.unitName || ItemRate.unitName}${ItemRate.unit?.abbreviation ||
+                      ItemRate.abbreviation
+                      ? ` (${ItemRate.unit?.abbreviation || ItemRate.abbreviation})`
+                      : ""
+                    }`
+                    : getUnitName(ItemRate.Unitid)}
                 </p>
               </div>
 
-              {/* ITEM CONDITION */}
+            </div>
+
+            {/* BRAND / MANUFACTURER */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Building2 className="h-4 w-4" />
+                Brand / Manufacturer
+              </div>
+
+              <p className="text-sm break-words">
+                {ItemRate.BrandManufacturerName ||
+                  ItemRate.brandManufacturerName ||
+                  getBrandName(ItemRate.BrandManufacturerid)}
+              </p>
+            </div>
+
+            {/* ITEM CONDITION */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <ClipboardCheck className="h-4 w-4" />
+                Item Condition
+              </div>
+
+              <p className="text-sm break-words">
+                {ItemRate.ItemConditionName ||
+                  ItemRate.itemCondition?.ProductType ||
+                  getItemConditionName(ItemRate.ItemConditionid)}
+              </p>
+            </div>
+
+            {/* RATE */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <IndianRupee className="h-4 w-4" />
+                Rate
+              </div>
+
+              <p className="text-xl font-semibold">
+                ₹{Number(ItemRate.Rate || 0).toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </p>
+            </div>
+
+            {/* APPLICABLE DATES */}
+
+            <div className="grid grid-cols-2 gap-4">
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <ClipboardCheck className="h-4 w-4" />
-                  Item Condition
+                  <Calendar className="h-4 w-4" />
+                  Applicable From
                 </div>
 
-                <p className="text-sm break-words">
-                  {ItemRate.ItemConditionName ||
-                    ItemRate.itemCondition?.ProductType ||
-                    getItemConditionName(ItemRate.ItemConditionid)}
+                <p className="text-sm">
+                  {formatDate(ItemRate.ApplicableFromDate)}
                 </p>
               </div>
-
-              {/* RATE */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <IndianRupee className="h-4 w-4" />
-                  Rate
+                  <Calendar className="h-4 w-4" />
+                  Applicable To
                 </div>
 
-                <p className="text-xl font-semibold">
-                  ₹{Number(ItemRate.Rate || 0).toLocaleString("en-IN", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                <p className="text-sm">
+                  {formatDate(ItemRate.ApplicableToDate)}
                 </p>
               </div>
 
-              {/* APPLICABLE DATES */}
+            </div>
 
-              <div className="grid grid-cols-2 gap-4">
+            {/* COMMENTS */}
 
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Applicable From
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDate(ItemRate.ApplicableFromDate)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Applicable To
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDate(ItemRate.ApplicableToDate)}
-                  </p>
-                </div>
-
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Comments
               </div>
 
-              {/* COMMENTS */}
+              <p className="whitespace-pre-wrap text-sm break-words">
+                {ItemRate.Comments || "-"}
+              </p>
+            </div>
+
+            {/* CREATED + UPDATED DATE */}
+
+            <div className="grid grid-cols-2 gap-4">
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Comments
+                  <Calendar className="h-4 w-4" />
+                  Created Date
                 </div>
 
-                <p className="whitespace-pre-wrap text-sm break-words">
-                  {ItemRate.Comments || "-"}
+                <p className="text-sm">
+                  {formatDateTime(ItemRate.createdAt)}
                 </p>
               </div>
-
-              {/* CREATED + UPDATED DATE */}
-
-              <div className="grid grid-cols-2 gap-4">
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDateTime(ItemRate.createdAt)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDateTime(ItemRate.updatedAt)}
-                  </p>
-                </div>
-
-              </div>
-
-              {/* ID */}
 
               <div className="rounded-lg border p-4">
-                <b className="text-sm">ID</b>
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
+                </div>
 
-                <p className="mt-2 break-all text-sm text-muted-foreground">
-                  {ItemRate.id || "-"}
+                <p className="text-sm">
+                  {formatDateTime(ItemRate.updatedAt)}
                 </p>
               </div>
 
-            </DialogBody>
-          </ScrollArea>
+            </div>
 
-          {/* FOOTER */}
+            {/* ID */}
 
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              onClick={closeDialog}
-            >
-              Close
-            </Button>
-          </DialogFooter>
+            <div className="rounded-lg border p-4">
+              <b className="text-sm">ID</b>
 
-        </div>
+              <p className="mt-2 break-all text-sm text-muted-foreground">
+                {ItemRate.id || "-"}
+              </p>
+            </div>
+
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2">
+          <Button
+            variant="outline"
+            onClick={closeDialog}
+          >
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

@@ -45,7 +45,7 @@ const DepartmentDeleteDialog = ({
     mutationFn: async () => {
       const response =
         await apiFetch(
-          `/api/settings/support/department?id=${department.id}`,
+          `/api/hr/departments?id=${department.id}`,
           {
             method: 'DELETE',
           }

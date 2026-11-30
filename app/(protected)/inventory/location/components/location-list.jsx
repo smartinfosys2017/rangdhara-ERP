@@ -196,7 +196,52 @@ const formatDate = (value) => {
 
     return Number.isNaN(date.getTime()) ? "-" : date.toLocaleDateString();
 };
+const parseCustomFields = (value) => {
+    if (!value) return {};
 
+    if (typeof value === "string") {
+        try {
+            const parsed = JSON.parse(value);
+
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        } catch {
+            return {};
+        }
+    }
+
+    return typeof value === "object" && !Array.isArray(value)
+        ? value
+        : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+    return String(key)
+        .replace(/([A-Z])/g, " $1")
+        .replace(/[_-]/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (typeof value === "boolean") {
+        return value ? "Yes" : "No";
+    }
+
+    if (Array.isArray(value)) {
+        return value.join(", ");
+    }
+
+    if (typeof value === "object") {
+        return JSON.stringify(value);
+    }
+
+    return String(value);
+};
 // =======================================================
 // COMPONENT
 // =======================================================
@@ -232,7 +277,7 @@ const LocationList = () => {
         pageSize: 10,
     });
 
-    const [sorting, setSorting] = useState([{ id: "createdAt", desc: true }]);
+    const [sorting, setSorting] = useState([{ id: "locationName", asc: true }]);
 
     // ===================================================
     // SEARCH AND FILTERS
@@ -495,7 +540,23 @@ const LocationList = () => {
 
     const locations = data?.data || [];
     const totalRecords = Number(data?.pagination?.total || 0);
+    // ===================================================
+    // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+    // ===================================================
 
+    const customFieldKeys = useMemo(() => {
+        const keys = new Set();
+
+        locations.forEach((location) => {
+            const customFields = parseCustomFields(location.customFields);
+
+            Object.keys(customFields).forEach((key) => {
+                keys.add(key);
+            });
+        });
+
+        return Array.from(keys);
+    }, [locations]);
     // ===================================================
     // SELECTION HELPERS
     // ===================================================
@@ -1583,16 +1644,61 @@ const LocationList = () => {
                 meta: {
                     headerTitle: "Warehouse Code",
                 },
-                cell: ({ row }) => <span>{row.original.locationCode || "-"}</span>,
+
+                cell: ({ row }) => (
+                    <span>{row.original.locationCode || "-"}</span>
+                ),
 
                 size: 180,
             },
+            // ===================================================
+            // DYNAMIC CUSTOM FIELDS COLUMNS
+            // ===================================================
+            ...customFieldKeys.map((key) => ({
+                id: `customFields.${key}`,
+
+                accessorFn: (row) => {
+                    const customFields = parseCustomFields(row.customFields);
+                    return customFields[key];
+                },
+
+                header: ({ column }) => (
+                    <DataGridColumnHeader
+                        title={formatCustomFieldLabel(key)}
+                        column={column}
+                        visibility
+                    />
+                ),
+                meta: {
+                    headerTitle: formatCustomFieldLabel(key),
+                },
+                cell: ({ row }) => {
+                    const customFields = parseCustomFields(
+                        row.original.customFields
+                    );
+
+                    return (
+                        <span
+                            className="block max-w-[220px] truncate"
+                            title={formatCustomFieldValue(customFields[key])}
+                        >
+                            {formatCustomFieldValue(customFields[key])}
+                        </span>
+                    );
+                },
+                size: 180,
+                enableSorting: false,
+            })),
             {
                 accessorKey: "status",
                 id: "status",
 
                 header: ({ column }) => (
-                    <DataGridColumnHeader title="Status" column={column} visibility />
+                    <DataGridColumnHeader
+                        title="Status"
+                        column={column}
+                        visibility
+                    />
                 ),
 
                 cell: ({ row }) => (
@@ -1615,7 +1721,11 @@ const LocationList = () => {
                 id: "createdAt",
 
                 header: ({ column }) => (
-                    <DataGridColumnHeader title="Created Date" column={column} visibility />
+                    <DataGridColumnHeader
+                        title="Created Date"
+                        column={column}
+                        visibility
+                    />
                 ),
 
                 cell: ({ row }) => formatDate(row.original?.createdAt),
@@ -1633,10 +1743,16 @@ const LocationList = () => {
                 id: "createdByName",
 
                 header: ({ column }) => (
-                    <DataGridColumnHeader title="Created By" column={column} visibility />
+                    <DataGridColumnHeader
+                        title="Created By"
+                        column={column}
+                        visibility
+                    />
                 ),
 
-                cell: ({ row }) => <span>{row.original.createdByName || "-"}</span>,
+                cell: ({ row }) => (
+                    <span>{row.original.createdByName || "-"}</span>
+                ),
 
                 size: 180,
                 enableSorting: false,
@@ -1669,16 +1785,21 @@ const LocationList = () => {
                 },
             },
 
-
             {
                 accessorKey: "updatedByName",
                 id: "updatedByName",
 
                 header: ({ column }) => (
-                    <DataGridColumnHeader title="Updated By" column={column} visibility />
+                    <DataGridColumnHeader
+                        title="Updated By"
+                        column={column}
+                        visibility
+                    />
                 ),
 
-                cell: ({ row }) => <span>{row.original.updatedByName || "-"}</span>,
+                cell: ({ row }) => (
+                    <span>{row.original.updatedByName || "-"}</span>
+                ),
 
                 size: 180,
                 enableSorting: false,
@@ -1745,7 +1866,9 @@ const LocationList = () => {
 
                                 {(canManage || canEdit) && (
                                     <DropdownMenuItem
-                                        onClick={() => void handleToggleLocationStatus(item)}
+                                        onClick={() =>
+                                            void handleToggleLocationStatus(item)
+                                        }
                                     >
                                         {item.status ? (
                                             <XCircle className="mr-2 size-4" />
@@ -1782,6 +1905,7 @@ const LocationList = () => {
             bulkLoading,
             toggleCurrentPageSelection,
             toggleRowSelection,
+            customFieldKeys,
             canView,
             canEdit,
             canManage,

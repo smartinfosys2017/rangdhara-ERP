@@ -1736,6 +1736,7 @@ export default function MachineMasterEditDialog({
                 </div>
 
                 <MachineCustomFields
+                  moduleKey="machine-master"
                   values={customFields}
                   onChange={setCustomFields}
                   onFieldsLoaded={(loadedFields) => {

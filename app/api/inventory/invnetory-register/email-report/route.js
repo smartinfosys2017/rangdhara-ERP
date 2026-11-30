@@ -134,9 +134,9 @@ function buildDateRange(fromValue, toValue, prefix) {
     range:
       from || endExclusive
         ? {
-            ...(from ? { gte: from } : {}),
-            ...(endExclusive ? { lt: endExclusive } : {}),
-          }
+          ...(from ? { gte: from } : {}),
+          ...(endExclusive ? { lt: endExclusive } : {}),
+        }
         : null,
     error: null,
   };
@@ -166,7 +166,70 @@ function getStaffName(user) {
 
   return fullName || user.name || user.username || user.email || "-";
 }
+function getLocationStockKey(stock) {
+  const type = String(stock?.LocationType || "").toUpperCase();
 
+  if (
+    stock?.LocationId !== null &&
+    stock?.LocationId !== undefined &&
+    stock?.LocationId !== ""
+  ) {
+    return `${type}-${stock.LocationId}`;
+  }
+
+  const name =
+    type === "MACHINE"
+      ? stock?.MachineName
+      : stock?.LocationName;
+
+  return `${type}-${String(name || "").trim().toLowerCase()}`;
+}
+
+function getLocationStockQty(row, location) {
+  return (row?.manageQtyByLocation || [])
+    .filter(
+      (stock) => getLocationStockKey(stock) === location.key,
+    )
+    .reduce(
+      (total, stock) => total + (Number(stock.ManageQty) || 0),
+      0,
+    );
+}
+
+function getDynamicReportColumns(locations = [], machines = []) {
+  const dynamicLocations = [
+    ...locations.map((location) => ({
+      key: `LOCATION-${location.id}`,
+      type: "LOCATION",
+      name: location.locationName || `Location ${location.id}`,
+    })),
+
+    ...machines.map((machine) => ({
+      key: `MACHINE-${machine.id}`,
+      type: "MACHINE",
+      name:
+        machine.machineName ||
+        machine.machineNumber ||
+        `Machine ${machine.id}`,
+    })),
+  ];
+
+  return dynamicLocations
+    .sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === "LOCATION" ? -1 : 1;
+      }
+
+      return a.name.localeCompare(b.name);
+    })
+    .map((location) => ({
+      key: location.key,
+      label: `${location.type === "LOCATION" ? "Warehouse" : "Machine"
+        } - ${location.name}`,
+      width: 22,
+      get: (row) => getLocationStockQty(row, location),
+    }));
+}
 const badRequest = (message, extra = {}) =>
   NextResponse.json(
     { success: false, message, ...extra },
@@ -329,11 +392,16 @@ export async function POST(request) {
 
     // 6. FETCH RELATED DATA
 
+    const itemMasterIds = itemMasters.map((item) => item.id);
+
     const [
       itemGroups,
       units,
       issueReceipts,
       staffUsers,
+      stockBalances,
+      locations,
+      machines,
     ] = await Promise.all([
       prisma.itemGroup.findMany({
         where: { deletedAt: null },
@@ -353,6 +421,31 @@ export async function POST(request) {
       }),
 
       prisma.StaffUser.findMany(),
+
+      // Current stock quantities by warehouse and machine.
+      // Do not add deletedAt here unless this model has that field.
+      prisma.inventoryStockBalance.findMany({
+        where: {
+          ItemMasterid: {
+            in: itemMasterIds,
+          },
+        },
+      }),
+
+      prisma.location.findMany({
+        select: {
+          id: true,
+          locationName: true,
+        },
+      }),
+
+      prisma.machineMaster.findMany({
+        select: {
+          id: true,
+          machineName: true,
+          machineNumber: true,
+        },
+      }),
     ]);
 
     // 7. CREATE LOOKUP MAPS
@@ -377,7 +470,52 @@ export async function POST(request) {
         getStaffName(staff),
       ]),
     );
+    const locationMap = new Map(
+      locations.map((location) => [
+        String(location.id),
+        location.locationName || "-",
+      ]),
+    );
 
+    const machineMap = new Map(
+      machines.map((machine) => [
+        String(machine.id),
+        machine.machineName || machine.machineNumber || "-",
+      ]),
+    );
+    // Group stock balances by ItemMasterid.
+    const stockBalanceMap = new Map();
+
+    for (const stock of stockBalances) {
+      const itemMasterId = String(stock.ItemMasterid);
+
+      if (!stockBalanceMap.has(itemMasterId)) {
+        stockBalanceMap.set(itemMasterId, []);
+      }
+
+      const type = String(stock.LocationType || "").toUpperCase();
+
+      const locationId = String(stock.LocationId);
+
+      const stockEntry = {
+        LocationType: type,
+        LocationId: stock.LocationId,
+
+        LocationName:
+          type === "LOCATION"
+            ? locationMap.get(locationId) || "-"
+            : "",
+
+        MachineName:
+          type === "MACHINE"
+            ? machineMap.get(locationId) || "-"
+            : "",
+
+        ManageQty: toRegisterNumber(stock.Quantity) ?? 0,
+      };
+
+      stockBalanceMap.get(itemMasterId).push(stockEntry);
+    }
     // 8. FIND LATEST RECEIPT AND ITEM TYPES
     //
     // Receipts are ordered newest to oldest.
@@ -410,7 +548,18 @@ export async function POST(request) {
 
     let register = itemMasters
       .map((item) => {
-        const latestReceipt = latestReceiptMap.get(String(item.id));
+        const itemMasterId = String(item.id);
+
+        const latestReceipt = latestReceiptMap.get(itemMasterId);
+
+        const manageQtyByLocation =
+          stockBalanceMap.get(itemMasterId) || [];
+
+        // Total balance across all stock locations.
+        const balance = manageQtyByLocation.reduce(
+          (total, stock) => total + (Number(stock.ManageQty) || 0),
+          0,
+        );
 
         return {
           id: item.id,
@@ -423,7 +572,7 @@ export async function POST(request) {
           UnitMeasure:
             unitMap.get(String(item.Unitid)) || "-",
 
-          Balance: toRegisterNumber(latestReceipt?.Balance) ?? 0,
+          Balance: balance,
 
           RestockLevel: toRegisterNumber(item.RelocateLevel) ?? 0,
 
@@ -440,11 +589,11 @@ export async function POST(request) {
             ? staffMap.get(String(latestReceipt.RecivedBy)) || "-"
             : "-",
 
-          latestIssueReceipt: latestReceipt || null,
+          manageQtyByLocation,
         };
-      })
-      // Exclude items whose latest receipt balance is zero.
-      .filter((item) => item.Balance !== 0);
+      });
+    // Exclude items whose total stock balance is zero.
+    //.filter((item) => item.Balance !== 0);
 
     // 10. APPLY ITEM TYPE FILTER
 
@@ -512,33 +661,56 @@ export async function POST(request) {
     let fileName = null;
 
     if (attachExcel) {
-      const rows = register.map((item) => ({
-        ID: item.id,
-        "Group Name": item.GroupName,
-        "Item Name": item.ItemName,
-        "Unit Measure": item.UnitMeasure,
-        Balance: item.Balance,
-        "Restock Level": item.RestockLevel,
-        "Added Date": formatDate(item.AddedDate),
-        "Last Updated": formatDate(item.LastUpdateDate),
-        "Added By": item.AddedBy,
-        "Last Updated By": item.LastUpdatedBy,
-      }));
+      // Get dynamic warehouse and machine columns.
+      const dynamicColumns = getDynamicReportColumns(locations, machines,);
+
+      // Static columns + dynamic location columns.
+      const reportColumns = [
+        { label: "ID", width: 14, get: (r) => r.id },
+        { label: "Group Name", width: 24, get: (r) => r.GroupName },
+        { label: "Item Name", width: 32, get: (r) => r.ItemName },
+        { label: "Unit Measure", width: 16, get: (r) => r.UnitMeasure },
+        { label: "Balance", width: 14, get: (r) => r.Balance },
+        { label: "Restock Level", width: 16, get: (r) => r.RestockLevel },
+
+        ...dynamicColumns,
+
+        {
+          label: "Added Date",
+          width: 20,
+          get: (r) => formatDate(r.AddedDate),
+        },
+        {
+          label: "Last Update Date",
+          width: 20,
+          get: (r) => formatDate(r.LastUpdateDate),
+        },
+        {
+          label: "Added By",
+          width: 24,
+          get: (r) => r.AddedBy,
+        },
+        {
+          label: "Last Updated By",
+          width: 24,
+          get: (r) => r.LastUpdatedBy,
+        },
+      ];
+
+      const rows = register.map((item) =>
+        Object.fromEntries(
+          reportColumns.map((column) => [
+            column.label,
+            column.get(item) ?? "",
+          ]),
+        ),
+      );
 
       const worksheet = XLSX.utils.json_to_sheet(rows);
 
-      worksheet["!cols"] = [
-        { wch: 26 },
-        { wch: 28 },
-        { wch: 32 },
-        { wch: 20 },
-        { wch: 14 },
-        { wch: 16 },
-        { wch: 24 },
-        { wch: 24 },
-        { wch: 25 },
-        { wch: 25 },
-      ];
+      worksheet["!cols"] = reportColumns.map((column) => ({
+        wch: column.width,
+      }));
 
       const workbook = XLSX.utils.book_new();
 
@@ -602,11 +774,10 @@ export async function POST(request) {
         </p>
 
         <p>
-          ${
-            attachExcel
-              ? "The Excel Inventory Register report is attached to this email."
-              : "No Excel attachment was requested."
-          }
+          ${attachExcel
+        ? "The Excel Inventory Register report is attached to this email."
+        : "No Excel attachment was requested."
+      }
         </p>
 
         <p>Regards,<br>Inventory Management Team</p>

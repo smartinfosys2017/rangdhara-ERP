@@ -177,7 +177,62 @@ export async function GET(request) {
 
     const dir = searchParams.get("dir") === "asc" ? "asc" : "desc";
 
-    const where = buildWhere(searchParams);
+    // Search query
+    const query = searchParams.get("query")?.trim() || "";
+
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
+
+    let where = buildWhere(searchParams);
+
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+    SELECT DISTINCT
+      tt."id" AS "id"
+    FROM public."TransactionType" AS tt
+    CROSS JOIN LATERAL jsonb_path_query(
+      tt."customFields"::jsonb,
+      '$.**'
+    ) AS json_value(value)
+    WHERE
+      tt."deletedAt" IS NULL
+      AND tt."customFields" IS NOT NULL
+      AND jsonb_typeof(json_value.value) IN (
+        'string',
+        'number',
+        'boolean'
+      )
+      AND (json_value.value #>> '{}')
+          ILIKE ${`%${query}%`}
+  `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      // Merge normal search and custom field search
+      const existingOr = Array.isArray(where.OR)
+        ? where.OR
+        : where.OR
+          ? [where.OR]
+          : [];
+
+      where = {
+        ...where,
+        OR: [
+          ...existingOr,
+          {
+            id: {
+              in: customFieldIds,
+            },
+          },
+        ],
+      };
+    }
+    // ======================================================
+    // FETCH RECORDS
+    // ======================================================
 
     const isExport = searchParams.get("export") === "1";
 

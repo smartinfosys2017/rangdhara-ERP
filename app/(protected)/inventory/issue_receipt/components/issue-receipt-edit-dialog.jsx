@@ -88,24 +88,28 @@ const normalizeLocationType = (type) =>
 
 const isInternalTransfer = (record) => {
   const transactionTypeName = String(
-    record?.TransactionTypeName || ""
+    record?.TransactionTypeName ||
+    record?.TransactionType?.TransactionTypeName ||
+    record?.TransactionType?.name ||
+    ""
   )
     .trim()
     .toLowerCase();
 
-  const movementType = String(
-    record?.MovementType || ""
-  )
+  const movementType = String(record?.MovementType || "")
     .trim()
     .toUpperCase();
 
-  // Receipt always opens the Inward tab.
+  // Receipt → Inward tab
   if (transactionTypeName === "receipt") {
     return false;
   }
 
-  // Internal transfer opens the Internal Transfer tab.
-  if (movementType === "INTERNAL_TRANSFER") {
+  // Issued or Internal Transfer → Internal Transfer tab
+  if (
+    transactionTypeName === "issued" ||
+    movementType === "INTERNAL_TRANSFER"
+  ) {
     return true;
   }
 
@@ -985,7 +989,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
   // DERIVED DATA
   // --------------------------------------------------
 
-  const requiredTransaction = isInward ? "receipt" : "issue";
+  const requiredTransaction = isInward ? "receipt" : "issued";
 
   const transactionTypeId = useMemo(() => {
     const match = transactions.find((t) => getTransactionName(t) === requiredTransaction);
@@ -1552,7 +1556,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
         ...form,
 
         TransactionTypeid: String(transactionTypeId),
-        TransactionTypeName: isInward ? "Receipt" : "Issue",
+        TransactionTypeName: isInward ? "Receipt" : "Issued",
         MovementType: isInward ? "INWARD" : "INTERNAL_TRANSFER",
 
         ItemGroupid: String(form.ItemGroupid),
@@ -1740,7 +1744,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
 
           <SelectContent>
             {transactionTypeId && (
-              <SelectItem value={transactionTypeId}>{isInward ? "Receipt" : "Issue"}</SelectItem>
+              <SelectItem value={transactionTypeId}>{isInward ? "Receipt" : "Issued"}</SelectItem>
             )}
           </SelectContent>
         </Select>
@@ -1978,7 +1982,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
                 {renderCommonTop()}
 
                 <DestinationSelector
-                  title="Issue From"
+                  title="Issued From"
                   typeValue={form.IssueFromType}
                   idValue={form.IssueFromId}
                   onTypeChange={handleIssueFromTypeChange}
@@ -2052,6 +2056,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
                 </div>
 
                 <IssueReceiptCustomFields
+                  moduleKey="issue_receipt"
                   values={customFields}
                   onChange={setCustomFields}
                   onFieldsLoaded={(loadedFields) => {

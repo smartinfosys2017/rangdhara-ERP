@@ -32,11 +32,21 @@ import { Label } from "@/components/ui/label";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { SelectSearch } from "@/components/ui/select-search";
 
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { apiFetch } from "@/lib/api";
 import ItemRateCustomFields, {
   validateRequiredCustomFields,
 } from "../../custom-fields/import-custom-fields";
+
+import { format } from "date-fns";
+import { Calendar as CalendarIcon, X } from "lucide-react";
+
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 // ======================================================
 // INITIAL FORM
 // ======================================================
@@ -213,7 +223,78 @@ export default function ItemRateAddDialog({
       { position: "top-center" },
     );
   }, []);
+  const parseDateValue = (value) => {
+    if (!value) return undefined;
 
+    const [year, month, day] = value.split("-").map(Number);
+
+    return new Date(year, month - 1, day);
+  };
+
+  function ItemRateDatePicker({
+    value,
+    onChange,
+    placeholder = "Pick a date",
+    disabled = false,
+    minDate,
+    error = false,
+  }) {
+    const selectedDate = parseDateValue(value);
+    const minimumDate = minDate ? parseDateValue(minDate) : undefined;
+
+    return (
+      <div className="relative w-full">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              className={`w-full justify-start text-left font-normal ${error ? "border-destructive" : ""
+                } ${value ? "pr-10" : ""}`}
+            >
+              <CalendarIcon className="mr-2 size-4 shrink-0" />
+
+              {selectedDate ? (
+                format(selectedDate, "PPP")
+              ) : (
+                <span className="text-muted-foreground">{placeholder}</span>
+              )}
+            </Button>
+          </PopoverTrigger>
+
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar
+              mode="single"
+              selected={selectedDate}
+              onSelect={(date) =>
+                onChange(date ? format(date, "yyyy-MM-dd") : "")
+              }
+              disabled={
+                minimumDate
+                  ? { before: minimumDate }
+                  : undefined
+              }
+              autoFocus
+            />
+          </PopoverContent>
+        </Popover>
+
+        {value && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            className="absolute right-1 top-1/2 z-10 size-7 -translate-y-1/2 p-0"
+            onClick={() => onChange("")}
+          >
+            <X className="size-4" />
+          </Button>
+        )}
+      </div>
+    );
+  }
   // ====================================================
   // RESET FORM
   // ====================================================
@@ -668,330 +749,303 @@ export default function ItemRateAddDialog({
   // ====================================================
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value && !loading) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent className="max-w-2xl">
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
+    <Dialog open={open} onOpenChange={(value) => { if (!value && !loading) { closeDialog?.(); } }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-          {/* HEADER */}
+        <DialogHeader>
+          <DialogTitle>Add Item Rate</DialogTitle>
 
-          <DialogHeader>
-            <DialogTitle>Add Item Rate</DialogTitle>
+          <DialogDescription>
+            Add a rate for an item, brand, and condition.
+          </DialogDescription>
+        </DialogHeader>
 
-            <DialogDescription>
-              Add a rate for an item, brand, and condition.
-            </DialogDescription>
-          </DialogHeader>
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
 
-          {/* FORM */}
+            {/* ITEM GROUP MULTISELECT */}
 
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
+            <div className="space-y-2">
+              <Label>
+                Item Group <span className="text-destructive">*</span>
+              </Label>
 
-              {/* ITEM GROUP MULTISELECT */}
+              <MultiSelect
+                options={itemGroupOptions}
+                value={form.ItemGroupids}
+                onValueChange={handleItemGroupsChange}
+                placeholder="Select Item Groups"
+                searchPlaceholder="Search Item Groups..."
+                className="w-full"
+                disabled={loading || dropdownLoading}
+              />
 
-              <div className="space-y-2">
-                <Label>
-                  Item Group <span className="text-destructive">*</span>
-                </Label>
-
-                <MultiSelect
-                  options={itemGroupOptions}
-                  value={form.ItemGroupids}
-                  onValueChange={handleItemGroupsChange}
-                  placeholder="Select Item Groups"
-                  searchPlaceholder="Search Item Groups..."
-                  className="w-full"
-                  disabled={loading || dropdownLoading}
-                />
-
-                {errors.ItemGroupids && (
-                  <p className="text-sm text-destructive">
-                    {errors.ItemGroupids}
-                  </p>
-                )}
-              </div>
-
-              {/* ITEM */}
-
-              <div className="space-y-2">
-                <Label>
-                  Item <span className="text-destructive">*</span>
-                </Label>
-
-                <SelectSearch
-                  options={itemOptions}
-                  value={form.ItemMasterid}
-                  onValueChange={handleItemChange}
-                  placeholder={
-                    form.ItemGroupids.length
-                      ? "Select Item"
-                      : "Select Item Group first"
-                  }
-                  searchPlaceholder="Search Items..."
-                  emptyMessage="No items found for selected groups."
-                  disabled={
-                    loading ||
-                    dropdownLoading ||
-                    !form.ItemGroupids.length
-                  }
-                />
-
-                {errors.ItemMasterid && (
-                  <p className="text-sm text-destructive">
-                    {errors.ItemMasterid}
-                  </p>
-                )}
-              </div>
-
-              {/* BRAND / MANUFACTURER */}
-
-              <div className="space-y-2">
-                <Label>
-                  Brand / Manufacturer{" "}
-                  <span className="text-destructive">*</span>
-                </Label>
-
-                <SelectSearch
-                  options={brandOptions}
-                  value={form.BrandManufacturerid}
-                  onValueChange={handleBrandChange}
-                  placeholder={
-                    form.ItemMasterid
-                      ? "Select Brand / Manufacturer"
-                      : "Select Item first"
-                  }
-                  searchPlaceholder="Search Brand / Manufacturer..."
-                  emptyMessage="No brands are assigned to this item."
-                  disabled={
-                    loading ||
-                    dropdownLoading ||
-                    !form.ItemMasterid ||
-                    !brandOptions.length
-                  }
-                />
-
-                {errors.BrandManufacturerid && (
-                  <p className="text-sm text-destructive">
-                    {errors.BrandManufacturerid}
-                  </p>
-                )}
-              </div>
-
-              {/* ITEM CONDITION - AUTOMATIC */}
-
-              <div className="space-y-2">
-                <Label>Item Condition</Label>
-
-                <Input
-                  value={getItemConditionLabel(selectedItem, itemConditions)}
-                  readOnly
-                  disabled
-                  placeholder="Automatically set from selected Item"
-                />
-
-                {errors.ItemConditionid && (
-                  <p className="text-sm text-destructive">
-                    {errors.ItemConditionid}
-                  </p>
-                )}
-              </div>
-
-              {/* APPLICABLE FROM DATE */}
-
-              <div className="space-y-2">
-                <Label>
-                  Applicable From Date{" "}
-                  <span className="text-destructive">*</span>
-                </Label>
-
-                <Input
-                  type="date"
-                  value={form.ApplicableFromDate}
-                  onChange={(e) =>
-                    updateField("ApplicableFromDate", e.target.value)
-                  }
-                  disabled={loading}
-                  aria-invalid={!!errors.ApplicableFromDate}
-                  className={
-                    errors.ApplicableFromDate
-                      ? "border-destructive"
-                      : ""
-                  }
-                />
-
-                {errors.ApplicableFromDate && (
-                  <p className="text-sm text-destructive">
-                    {errors.ApplicableFromDate}
-                  </p>
-                )}
-              </div>
-
-              {/* APPLICABLE TO DATE */}
-
-              <div className="space-y-2">
-                <Label>Applicable To Date</Label>
-
-                <Input
-                  type="date"
-                  value={form.ApplicableToDate}
-                  min={form.ApplicableFromDate || undefined}
-                  onChange={(e) =>
-                    updateField("ApplicableToDate", e.target.value)
-                  }
-                  disabled={loading}
-                  aria-invalid={!!errors.ApplicableToDate}
-                  className={
-                    errors.ApplicableToDate
-                      ? "border-destructive"
-                      : ""
-                  }
-                />
-
-                {errors.ApplicableToDate && (
-                  <p className="text-sm text-destructive">
-                    {errors.ApplicableToDate}
-                  </p>
-                )}
-
-                <p className="text-xs text-muted-foreground">
-                  Leave empty if the rate has no end date.
+              {errors.ItemGroupids && (
+                <p className="text-sm text-destructive">
+                  {errors.ItemGroupids}
                 </p>
-              </div>
+              )}
+            </div>
 
-              {/* RATE WITH AUTOMATIC UNIT LABEL */}
+            {/* ITEM */}
 
-              <div className="space-y-2">
-                <Label>
-                  Rate (₹) <span className="text-destructive">*</span>
-                </Label>
+            <div className="space-y-2">
+              <Label>
+                Item <span className="text-destructive">*</span>
+              </Label>
 
-                <div className="relative">
-                  <Input
-                    type="number"
-                    min="0.01"
-                    step="any"
-                    value={form.Rate}
-                    onChange={(e) =>
-                      updateField("Rate", e.target.value)
-                    }
-                    placeholder="Enter rate"
-                    disabled={loading}
-                    aria-invalid={!!errors.Rate}
-                    className={`${errors.Rate ? "border-destructive" : ""
-                      } ${unitLabel ? "pr-36" : ""}`}
-                  />
+              <SelectSearch
+                options={itemOptions}
+                value={form.ItemMasterid}
+                onValueChange={handleItemChange}
+                placeholder={
+                  form.ItemGroupids.length
+                    ? "Select Item"
+                    : "Select Item Group first"
+                }
+                searchPlaceholder="Search Items..."
+                emptyMessage="No items found for selected groups."
+                disabled={
+                  loading ||
+                  dropdownLoading ||
+                  !form.ItemGroupids.length
+                }
+              />
 
-                  {unitLabel && (
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none max-w-[45%] truncate">
-                      {unitLabel}
-                    </span>
-                  )}
-                </div>
-
-                {errors.Rate && (
-                  <p className="text-sm text-destructive">
-                    {errors.Rate}
-                  </p>
-                )}
-
-                {errors.Unitid && (
-                  <p className="text-sm text-destructive">
-                    {errors.Unitid}
-                  </p>
-                )}
-              </div>
-
-              {/* COMMENTS */}
-
-              <div className="space-y-2">
-                <Label>Comments</Label>
-
-                <Textarea
-                  value={form.Comments}
-                  maxLength={255}
-                  onChange={(e) =>
-                    updateField("Comments", e.target.value)
-                  }
-                  placeholder="Enter comments"
-                  rows={4}
-                  disabled={loading}
-                  aria-invalid={!!errors.Comments}
-                  className={
-                    errors.Comments ? "border-destructive" : ""
-                  }
-                />
-
-                {errors.Comments && (
-                  <p className="text-sm text-destructive">
-                    {errors.Comments}
-                  </p>
-                )}
-
-                <p className="text-xs text-muted-foreground">
-                  {form.Comments.length}/255 characters
+              {errors.ItemMasterid && (
+                <p className="text-sm text-destructive">
+                  {errors.ItemMasterid}
                 </p>
-              </div>
-              {/* CUSTOM FIELDS */}
+              )}
+            </div>
 
-              <div className="space-y-4 border-t pt-5">
-                <div>
-                  <h3 className="text-base font-semibold">
-                    Custom Fields
-                  </h3>
+            {/* BRAND / MANUFACTURER */}
 
-                  <p className="text-sm text-muted-foreground">
-                    Additional Item information.
-                  </p>
-                </div>
+            <div className="space-y-2">
+              <Label>
+                Brand / Manufacturer{" "}
+                <span className="text-destructive">*</span>
+              </Label>
 
-                <ItemRateCustomFields
-                  values={customFields}
-                  onChange={setCustomFields}
-                  onFieldsLoaded={(loadedFields) => {
-                    setCustomFieldDefinitions(loadedFields);
-                  }}
-                />
-              </div>
-              {dropdownLoading && (
-                <p className="text-center text-sm text-muted-foreground">
-                  Loading dropdown options...
+              <SelectSearch
+                options={brandOptions}
+                value={form.BrandManufacturerid}
+                onValueChange={handleBrandChange}
+                placeholder={
+                  form.ItemMasterid
+                    ? "Select Brand / Manufacturer"
+                    : "Select Item first"
+                }
+                searchPlaceholder="Search Brand / Manufacturer..."
+                emptyMessage="No brands are assigned to this item."
+                disabled={
+                  loading ||
+                  dropdownLoading ||
+                  !form.ItemMasterid ||
+                  !brandOptions.length
+                }
+              />
+
+              {errors.BrandManufacturerid && (
+                <p className="text-sm text-destructive">
+                  {errors.BrandManufacturerid}
+                </p>
+              )}
+            </div>
+
+            {/* ITEM CONDITION - AUTOMATIC */}
+
+            <div className="space-y-2">
+              <Label>Item Condition</Label>
+
+              <Input
+                value={getItemConditionLabel(selectedItem, itemConditions)}
+                readOnly
+                disabled
+                placeholder="Automatically set from selected Item"
+              />
+
+              {errors.ItemConditionid && (
+                <p className="text-sm text-destructive">
+                  {errors.ItemConditionid}
+                </p>
+              )}
+            </div>
+
+            {/* APPLICABLE FROM DATE */}
+
+            <div className="space-y-2">
+              <Label>
+                Applicable From Date{" "}
+                <span className="text-destructive">*</span>
+              </Label>
+
+              <ItemRateDatePicker
+                value={form.ApplicableFromDate}
+                onChange={(value) => updateField("ApplicableFromDate", value)}
+                placeholder="Select Applicable From Date"
+                disabled={loading}
+                error={!!errors.ApplicableFromDate}
+              />
+
+              {errors.ApplicableFromDate && (
+                <p className="text-sm text-destructive">
+                  {errors.ApplicableFromDate}
+                </p>
+              )}
+            </div>
+
+            {/* APPLICABLE TO DATE */}
+
+            <div className="space-y-2">
+              <Label>Applicable To Date</Label>
+
+              <ItemRateDatePicker
+                value={form.ApplicableToDate}
+                onChange={(value) => updateField("ApplicableToDate", value)}
+                placeholder="Select Applicable To Date"
+                minDate={form.ApplicableFromDate}
+                disabled={loading}
+                error={!!errors.ApplicableToDate}
+              />
+
+              {errors.ApplicableToDate && (
+                <p className="text-sm text-destructive">
+                  {errors.ApplicableToDate}
                 </p>
               )}
 
-            </DialogBody>
-          </ScrollArea>
+              <p className="text-xs text-muted-foreground">
+                Leave empty if the rate has no end date.
+              </p>
+            </div>
 
-          {/* FOOTER */}
+            {/* RATE WITH AUTOMATIC UNIT LABEL */}
 
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                resetForm();
-                closeDialog?.();
-              }}
-              disabled={loading}
-            >
-              Cancel
-            </Button>
+            <div className="space-y-2">
+              <Label>
+                Rate (₹) <span className="text-destructive">*</span>
+              </Label>
 
-            <Button
-              type="button"
-              onClick={handleSubmit}
-              disabled={loading || dropdownLoading}
-            >
-              {loading ? "Saving..." : "Save"}
-            </Button>
-          </DialogFooter>
-        </div>
+              <div className="relative">
+                <Input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  value={form.Rate}
+                  onChange={(e) =>
+                    updateField("Rate", e.target.value)
+                  }
+                  placeholder="Enter rate"
+                  disabled={loading}
+                  aria-invalid={!!errors.Rate}
+                  className={`${errors.Rate ? "border-destructive" : ""
+                    } ${unitLabel ? "pr-36" : ""}`}
+                />
+
+                {unitLabel && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none max-w-[45%] truncate">
+                    {unitLabel}
+                  </span>
+                )}
+              </div>
+
+              {errors.Rate && (
+                <p className="text-sm text-destructive">
+                  {errors.Rate}
+                </p>
+              )}
+
+              {errors.Unitid && (
+                <p className="text-sm text-destructive">
+                  {errors.Unitid}
+                </p>
+              )}
+            </div>
+
+            {/* COMMENTS */}
+
+            <div className="space-y-2">
+              <Label>Comments</Label>
+
+              <Textarea
+                value={form.Comments}
+                maxLength={255}
+                onChange={(e) =>
+                  updateField("Comments", e.target.value)
+                }
+                placeholder="Enter comments"
+                rows={4}
+                disabled={loading}
+                aria-invalid={!!errors.Comments}
+                className={
+                  errors.Comments ? "border-destructive" : ""
+                }
+              />
+
+              {errors.Comments && (
+                <p className="text-sm text-destructive">
+                  {errors.Comments}
+                </p>
+              )}
+
+              <p className="text-xs text-muted-foreground">
+                {form.Comments.length}/255 characters
+              </p>
+            </div>
+            {/* CUSTOM FIELDS */}
+
+            <div className="space-y-4 border-t pt-5">
+              <div>
+                <h3 className="text-base font-semibold">
+                  Custom Fields
+                </h3>
+
+                <p className="text-sm text-muted-foreground">
+                  Additional Item information.
+                </p>
+              </div>
+
+              <ItemRateCustomFields
+                moduleKey="item_rate"
+                values={customFields}
+                onChange={setCustomFields}
+                onFieldsLoaded={(loadedFields) => {
+                  setCustomFieldDefinitions(loadedFields);
+                }}
+              />
+            </div>
+            {dropdownLoading && (
+              <p className="text-center text-sm text-muted-foreground">
+                Loading dropdown options...
+              </p>
+            )}
+
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              resetForm();
+              closeDialog?.();
+            }}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            type="button"
+            onClick={handleSubmit}
+            disabled={loading || dropdownLoading}
+          >
+            {loading ? "Saving..." : "Save"}
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

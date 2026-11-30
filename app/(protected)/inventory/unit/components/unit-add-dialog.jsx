@@ -306,6 +306,7 @@ export default function UnitAddDialog({
                   </div>
 
                   <UnitCustomFields
+                    moduleKey="unit"
                     values={customFields}
                     onChange={setCustomFields}
                     onFieldsLoaded={(loadedFields) => {

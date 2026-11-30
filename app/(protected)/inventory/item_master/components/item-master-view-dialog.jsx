@@ -30,7 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 
 import { apiFetch } from "@/lib/api";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 
 // =======================================================
 // DATE FORMAT
@@ -196,264 +196,253 @@ export default function ItemMasterViewDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          {/* HEADER */}
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }}>
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-          <DialogHeader>
-            <DialogTitle>Item Details</DialogTitle>
+        <DialogHeader>
+          <DialogTitle>Item Details</DialogTitle>
 
-            <DialogDescription>
-              View complete item information.
-            </DialogDescription>
-          </DialogHeader>
+          <DialogDescription>
+            View complete item information.
+          </DialogDescription>
+        </DialogHeader>
 
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
-              {/* ITEM NAME */}
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
+            {/* ITEM NAME */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Package className="h-4 w-4" />
+                Item Name
+              </div>
+
+              <p className="text-sm">{ItemMaster.ItemName || "-"}</p>
+            </div>
+
+            {/* SKU + BARCODE */}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Barcode className="h-4 w-4" />
+                  SKU
+                </div>
+
+                <p className="text-sm break-all">{ItemMaster.SKU || "-"}</p>
+              </div>
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Package className="h-4 w-4" />
-                  Item Name
+                  <ScanBarcode className="h-4 w-4" />
+                  Barcode
                 </div>
 
-                <p className="text-sm">{ItemMaster.ItemName || "-"}</p>
+                <p className="text-sm break-all">
+                  {ItemMaster.Barcode || "-"}
+                </p>
               </div>
+            </div>
 
-              {/* SKU + BARCODE */}
+            {/* GROUP + UNIT */}
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Barcode className="h-4 w-4" />
-                    SKU
-                  </div>
-
-                  <p className="text-sm break-all">{ItemMaster.SKU || "-"}</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Layers className="h-4 w-4" />
+                  Item Group
                 </div>
 
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <ScanBarcode className="h-4 w-4" />
-                    Barcode
-                  </div>
-
-                  <p className="text-sm break-all">
-                    {ItemMaster.Barcode || "-"}
-                  </p>
-                </div>
+                <p className="text-sm">
+                  {getItemGroupName(ItemMaster.ItemGroupid)}
+                </p>
               </div>
-
-              {/* GROUP + UNIT */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Layers className="h-4 w-4" />
-                    Item Group
-                  </div>
-
-                  <p className="text-sm">
-                    {getItemGroupName(ItemMaster.ItemGroupid)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Ruler className="h-4 w-4" />
-                    Unit
-                  </div>
-
-                  <p className="text-sm">{getUnitName(ItemMaster.Unitid)}</p>
-                </div>
-              </div>
-
-              {/* LOCATION + MACHINE + ITEM CONDITION */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <MapPin className="h-4 w-4" />
-                    Location
-                  </div>
-
-                  <p className="text-sm break-words">
-                    {getLocationName(ItemMaster.Locationid)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Cog className="h-4 w-4" />
-                    Machine
-                  </div>
-
-                  <p className="text-sm break-words">
-                    {getMachineName(ItemMaster.Machineid)}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Cog className="h-4 w-4" />
-                    Item Condition
-                  </div>
-
-                  <p className="text-sm break-words">
-                    {getItemConditionName(ItemMaster.ItemConditionid)}
-                  </p>
-                </div>
-              </div>
-
-              {/* DESCRIPTION */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Description
+                  <Ruler className="h-4 w-4" />
+                  Unit
                 </div>
 
-                <p className="whitespace-pre-wrap text-sm">
-                  {ItemMaster.Description || "-"}
+                <p className="text-sm">{getUnitName(ItemMaster.Unitid)}</p>
+              </div>
+            </div>
+
+            {/* LOCATION + MACHINE + ITEM CONDITION */}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <MapPin className="h-4 w-4" />
+                  Location
+                </div>
+
+                <p className="text-sm break-words">
+                  {getLocationName(ItemMaster.Locationid)}
                 </p>
               </div>
 
-              {/* BALANCE + RATE */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <b>Opening Balance</b>
-
-                  <p className="text-sm">{ItemMaster.openingBalance || "-"}</p>
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Cog className="h-4 w-4" />
+                  Machine
                 </div>
 
-                <div className="rounded-lg border p-4">
-                  <b>Closing Balance</b>
-
-                  <p className="text-sm">{ItemMaster.openingBalance || "-"}</p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <b>Rate</b>
-
-                  <p className="text-sm">{ItemMaster.rather ?? "-"}</p>
-                </div>
+                <p className="text-sm break-words">
+                  {getMachineName(ItemMaster.Machineid)}
+                </p>
               </div>
-
-              {/* TAX */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Percent className="h-4 w-4" />
-                    Tax 1
-                  </div>
-
-                  <p className="text-sm">{getTaxName(ItemMaster.Tax1)}</p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Percent className="h-4 w-4" />
-                    Tax 2
-                  </div>
-
-                  <p className="text-sm">{getTaxName(ItemMaster.Tax2)}</p>
-                </div>
-              </div>
-
-              {/* RELOCATE */}
 
               <div className="rounded-lg border p-4">
-                <b>Applicable For Restock Level</b>
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Cog className="h-4 w-4" />
+                  Item Condition
+                </div>
+
+                <p className="text-sm break-words">
+                  {getItemConditionName(ItemMaster.ItemConditionid)}
+                </p>
+              </div>
+            </div>
+
+            {/* DESCRIPTION */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Description
+              </div>
+
+              <p className="whitespace-pre-wrap text-sm">
+                {ItemMaster.Description || "-"}
+              </p>
+            </div>
+
+            {/* BALANCE + RATE */}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <b>Opening Balance</b>
+
+                <p className="text-sm">{ItemMaster.openingBalance || "-"}</p>
+              </div>
+
+              <div className="rounded-lg border p-4">
+                <b>Closing Balance</b>
+
+                <p className="text-sm">{ItemMaster.openingBalance || "-"}</p>
+              </div>
+
+              <div className="rounded-lg border p-4">
+                <b>Rate</b>
+
+                <p className="text-sm">{ItemMaster.rather ?? "-"}</p>
+              </div>
+            </div>
+
+            {/* TAX */}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Percent className="h-4 w-4" />
+                  Tax 1
+                </div>
+
+                <p className="text-sm">{getTaxName(ItemMaster.Tax1)}</p>
+              </div>
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Percent className="h-4 w-4" />
+                  Tax 2
+                </div>
+
+                <p className="text-sm">{getTaxName(ItemMaster.Tax2)}</p>
+              </div>
+            </div>
+
+            {/* RELOCATE */}
+
+            <div className="rounded-lg border p-4">
+              <b>Applicable For Restock Level</b>
+
+              <p className="text-sm">
+                {ItemMaster.ApplicableForRelocateLevel ? "Yes" : "No"}
+              </p>
+
+              {ItemMaster.ApplicableForRelocateLevel && (
+                <p className="mt-1 text-sm">
+                  Level: {ItemMaster.RelocateLevel || "-"}
+                </p>
+              )}
+            </div>
+
+            {/* STATUS + DEFAULT */}
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  {ItemMaster.status ? (
+                    <CheckCircle className="h-4 w-4 text-green-600" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-red-600" />
+                  )}
+                  Status
+                </div>
 
                 <p className="text-sm">
-                  {ItemMaster.ApplicableForRelocateLevel ? "Yes" : "No"}
+                  {ItemMaster.status ? "Active" : "Inactive"}
                 </p>
-
-                {ItemMaster.ApplicableForRelocateLevel && (
-                  <p className="mt-1 text-sm">
-                    Level: {ItemMaster.RelocateLevel || "-"}
-                  </p>
-                )}
               </div>
-
-              {/* STATUS + DEFAULT */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    {ItemMaster.status ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-red-600" />
-                    )}
-                    Status
-                  </div>
-
-                  <p className="text-sm">
-                    {ItemMaster.status ? "Active" : "Inactive"}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <b>Default Item</b>
-
-                  <p className="mt-2 text-sm">
-                    {ItemMaster.isDefault ? "Yes" : "No"}
-                  </p>
-                </div>
-              </div>
-
-              {/* DATE */}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ItemMaster.createdAt)}</p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ItemMaster.updatedAt)}</p>
-                </div>
-              </div>
-
-              {/* ID */}
 
               <div className="rounded-lg border p-4">
-                <b>ID</b>
+                <b>Default Item</b>
 
-                <p className="break-all text-sm mt-2">{ItemMaster.id || "-"}</p>
+                <p className="mt-2 text-sm">
+                  {ItemMaster.isDefault ? "Yes" : "No"}
+                </p>
               </div>
-            </DialogBody>
-          </ScrollArea>
+            </div>
 
-          {/* FOOTER */}
+            {/* DATE */}
 
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={closeDialog}>
-              Close
-            </Button>
-          </DialogFooter>
-        </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Created Date
+                </div>
+
+                <p className="text-sm">{formatDate(ItemMaster.createdAt)}</p>
+              </div>
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
+                </div>
+
+                <p className="text-sm">{formatDate(ItemMaster.updatedAt)}</p>
+              </div>
+            </div>
+
+            {/* ID */}
+
+            <div className="rounded-lg border p-4">
+              <b>ID</b>
+
+              <p className="break-all text-sm mt-2">{ItemMaster.id || "-"}</p>
+            </div>
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={closeDialog}>
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

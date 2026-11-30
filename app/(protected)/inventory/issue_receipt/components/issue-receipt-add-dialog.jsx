@@ -911,7 +911,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
   // DERIVED DATA
   // --------------------------------------------------
 
-  const requiredTransaction = isInward ? "receipt" : "issue";
+  const requiredTransaction = isInward ? "receipt" : "issued";
 
   const transactionTypeId = useMemo(() => {
     const match = transactions.find((t) => getTransactionName(t) === requiredTransaction);
@@ -1171,7 +1171,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
 
     // Issue (FIFO) needs source, quantity and date
     if (
-      requiredTransaction === "issue" &&
+      requiredTransaction === "issued" &&
       (!form.IssueFromType ||
         !form.IssueFromId ||
         !form.IssueDate ||
@@ -1354,7 +1354,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
         `Please fill in required custom fields: ${missingCustomFields.join(", ")}`,
       );
       return;
-    } 
+    }
     if (status === "loading") {
       showErrorToast("Please wait while your session loads.");
       return;
@@ -1696,7 +1696,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
 
         <SelectContent>
           {transactionTypeId && (
-            <SelectItem value={transactionTypeId}>{isInward ? "Receipt" : "Issue"}</SelectItem>
+            <SelectItem value={transactionTypeId}>{isInward ? "Receipt" : "Issued"}</SelectItem>
           )}
         </SelectContent>
       </Select>
@@ -1976,7 +1976,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
                 {renderCommonTop()}
 
                 <DestinationSelector
-                  title="Issue From"
+                  title="Issued From"
                   typeValue={form.IssueFromType}
                   idValue={form.IssueFromId}
                   onTypeChange={handleIssueFromTypeChange}
@@ -2050,6 +2050,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
                 </div>
 
                 <IssueReceiptCustomFields
+                  moduleKey="issue_receipt"
                   values={customFields}
                   onChange={setCustomFields}
                   onFieldsLoaded={(loadedFields) => {

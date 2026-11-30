@@ -5,7 +5,7 @@ import { checkMenuAccess } from "@/lib/module-access";
 
 export async function GET() {
   try {
-    const accessError = await checkMenuAccess("unit");
+    const accessError = await checkMenuAccess("inventory");
 
     if (accessError) return accessError;
 

@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/select";
 
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 
 import {
   RiCheckboxCircleFill,
@@ -360,7 +360,7 @@ export default function BrandManufacturerEditDialog({
       if (!response.ok || !result.success) {
         throw new Error(
           result.message ||
-            "Failed to update brand/manufacturer.",
+          "Failed to update brand/manufacturer.",
         );
       }
 
@@ -379,7 +379,7 @@ export default function BrandManufacturerEditDialog({
 
       showErrorToast(
         error.message ||
-          "Failed to update brand/manufacturer.",
+        "Failed to update brand/manufacturer.",
       );
     } finally {
       setSaving(false);
@@ -407,202 +407,198 @@ export default function BrandManufacturerEditDialog({
   // =======================================================
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) handleClose();
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-hidden">
-        <div className="flex h-full max-h-[90vh] flex-col overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              Edit Brand/Manufacturer
-            </DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) handleClose(); }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-            <DialogDescription>
-              Update brand/manufacturer information.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            Edit Brand/Manufacturer
+          </DialogTitle>
 
-          <ScrollArea className="h-full max-h-[90vh] min-h-0 grow">
-            <DialogBody className="space-y-6 px-0 pt-0">
+          <DialogDescription>
+            Update brand/manufacturer information.
+          </DialogDescription>
+        </DialogHeader>
 
-              {/* BRAND NAME */}
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
 
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Brand Name{" "}
-                  <span className="text-destructive">*</span>
-                </label>
+            {/* BRAND NAME */}
+
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Brand Name{" "}
+                <span className="text-destructive">*</span>
+              </label>
+
+              <Input
+                value={form.brandName}
+                placeholder="Enter brand name"
+                maxLength={255}
+                disabled={saving}
+                onChange={(e) =>
+                  handleBrandNameChange(e.target.value)
+                }
+              />
+
+              {errors.brandName && (
+                <p className="mt-1 text-xs text-destructive">
+                  {errors.brandName}
+                </p>
+              )}
+            </div>
+
+            {/* MANUFACTURER NAME */}
+
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Manufacturer Name{" "}
+                <span className="text-destructive">*</span>
+              </label>
+
+              <Input
+                value={form.manufacturerName}
+                placeholder="Enter manufacturer name"
+                maxLength={255}
+                disabled={saving}
+                onChange={(e) =>
+                  handleManufacturerNameChange(e.target.value)
+                }
+              />
+
+              {errors.manufacturerName && (
+                <p className="mt-1 text-xs text-destructive">
+                  {errors.manufacturerName}
+                </p>
+              )}
+            </div>
+
+            {/* WEBSITE URL - OPTIONAL */}
+
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Website URL{" "}
+              </label>
+
+              <div className="flex w-full">
+                <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">
+                  https://
+                </span>
 
                 <Input
-                  value={form.brandName}
-                  placeholder="Enter brand name"
-                  maxLength={255}
+                  type="text"
+                  value={form.websiteURL.replace(/^https?:\/\//i, "")}
+                  placeholder="example.com"
+                  maxLength={248}
+                  className="rounded-l-none"
                   disabled={saving}
                   onChange={(e) =>
-                    handleBrandNameChange(e.target.value)
-                  }
-                />
-
-                {errors.brandName && (
-                  <p className="mt-1 text-xs text-destructive">
-                    {errors.brandName}
-                  </p>
-                )}
-              </div>
-
-              {/* MANUFACTURER NAME */}
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Manufacturer Name{" "}
-                  <span className="text-destructive">*</span>
-                </label>
-
-                <Input
-                  value={form.manufacturerName}
-                  placeholder="Enter manufacturer name"
-                  maxLength={255}
-                  disabled={saving}
-                  onChange={(e) =>
-                    handleManufacturerNameChange(e.target.value)
-                  }
-                />
-
-                {errors.manufacturerName && (
-                  <p className="mt-1 text-xs text-destructive">
-                    {errors.manufacturerName}
-                  </p>
-                )}
-              </div>
-
-              {/* WEBSITE URL - OPTIONAL */}
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Website URL{" "}
-                </label>
-
-                <div className="flex w-full">
-                  <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-sm text-muted-foreground">
-                    https://
-                  </span>
-
-                  <Input
-                    type="text"
-                    value={form.websiteURL.replace(/^https?:\/\//i, "")}
-                    placeholder="example.com"
-                    maxLength={248}
-                    className="rounded-l-none"
-                    disabled={saving}
-                    onChange={(e) =>
-                      handleWebsiteChange(e.target.value)
-                    }
-                  />
-                </div>
-
-                {errors.websiteURL && (
-                  <p className="mt-1 text-xs text-destructive">
-                    {errors.websiteURL}
-                  </p>
-                )}
-              </div>
-
-              {/* DESCRIPTION */}
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Description
-                </label>
-
-                <Textarea
-                  rows={4}
-                  value={form.description}
-                  placeholder="Enter description"
-                  disabled={saving}
-                  onChange={(e) =>
-                    handleChange("description", e.target.value)
+                    handleWebsiteChange(e.target.value)
                   }
                 />
               </div>
 
-              {/* STATUS */}
+              {errors.websiteURL && (
+                <p className="mt-1 text-xs text-destructive">
+                  {errors.websiteURL}
+                </p>
+              )}
+            </div>
 
+            {/* DESCRIPTION */}
+
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Description
+              </label>
+
+              <Textarea
+                rows={4}
+                value={form.description}
+                placeholder="Enter description"
+                disabled={saving}
+                onChange={(e) =>
+                  handleChange("description", e.target.value)
+                }
+              />
+            </div>
+
+            {/* STATUS */}
+
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Status{" "}
+                <span className="text-destructive">*</span>
+              </label>
+
+              <Select
+                value={form.status}
+                disabled={saving}
+                onValueChange={(value) =>
+                  handleChange("status", value)
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select status" />
+                </SelectTrigger>
+
+                <SelectContent>
+                  <SelectItem value="true">
+                    Active
+                  </SelectItem>
+
+                  <SelectItem value="false">
+                    Inactive
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* CUSTOM FIELDS */}
+
+            <div className="space-y-4 border-t pt-5">
               <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Status{" "}
-                  <span className="text-destructive">*</span>
-                </label>
+                <h3 className="text-base font-semibold">
+                  Custom Fields
+                </h3>
 
-                <Select
-                  value={form.status}
-                  disabled={saving}
-                  onValueChange={(value) =>
-                    handleChange("status", value)
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select status" />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    <SelectItem value="true">
-                      Active
-                    </SelectItem>
-
-                    <SelectItem value="false">
-                      Inactive
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <p className="text-sm text-muted-foreground">
+                  Additional brand/manufacturer information.
+                </p>
               </div>
 
-              {/* CUSTOM FIELDS */}
+              <BrandManufacturerCustomFields
+                moduleKey="brand_manufacturer"
+                values={customFields}
+                onChange={setCustomFields}
+                onFieldsLoaded={(loadedFields) => {
+                  setCustomFieldDefinitions(loadedFields);
+                }}
+              />
+            </div>
 
-              <div className="space-y-4 border-t pt-5">
-                <div>
-                  <h3 className="text-base font-semibold">
-                    Custom Fields
-                  </h3>
+          </DialogBody>
+        </ScrollArea>
 
-                  <p className="text-sm text-muted-foreground">
-                    Additional brand/manufacturer information.
-                  </p>
-                </div>
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={handleClose}
+          >
+            Close
+          </Button>
 
-                <BrandManufacturerCustomFields
-                  values={customFields}
-                  onChange={setCustomFields}
-                  onFieldsLoaded={(loadedFields) => {
-                    setCustomFieldDefinitions(loadedFields);
-                  }}
-                />
-              </div>
+          <Button
+            type="button"
+            onClick={handleSave}
+            disabled={!form.id || saving}
+          >
+            {saving ? "Updating..." : "Update"}
+          </Button>
+        </DialogFooter>
 
-            </DialogBody>
-          </ScrollArea>
-
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={handleClose}
-            >
-              Close
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleSave}
-              disabled={!form.id || saving}
-            >
-              {saving ? "Updating..." : "Update"}
-            </Button>
-          </DialogFooter>
-        </div>
       </DialogContent>
     </Dialog>
   );

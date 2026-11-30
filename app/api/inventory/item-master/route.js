@@ -600,7 +600,100 @@ export async function GET(request) {
       );
     }
 
-    let where = filterResult.where;
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
+
+    let where = { ...filterResult.where };
+
+    if (query) {
+
+      const customFieldMatches = await prisma.$queryRaw`
+    SELECT DISTINCT
+      im."id" AS "id"
+    FROM public."ItemMaster" AS im
+    CROSS JOIN LATERAL jsonb_path_query(
+      im."customFields"::jsonb,
+      '$.**'
+    ) AS json_value(value)
+    WHERE
+      im."deletedAt" IS NULL
+      AND im."customFields" IS NOT NULL
+      AND jsonb_typeof(json_value.value) IN (
+        'string',
+        'number',
+        'boolean'
+      )
+      AND (json_value.value #>> '{}')
+          ILIKE ${`%${query}%`}
+  `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      // Preserve existing global search OR conditions
+      const existingAnd = Array.isArray(where.AND)
+        ? [...where.AND]
+        : where.AND
+          ? [where.AND]
+          : [];
+
+      const existingOr = Array.isArray(where.OR)
+        ? [...where.OR]
+        : where.OR
+          ? [where.OR]
+          : [];
+
+      // Merge custom field IDs with the existing global search
+      if (existingOr.length > 0) {
+        where = {
+          ...where,
+          OR: [
+            ...existingOr,
+            {
+              id: {
+                in: customFieldIds,
+              },
+            },
+          ],
+        };
+      } else {
+        // If global search is inside an AND condition
+        const searchConditionIndex = existingAnd.findIndex(
+          (condition) => Array.isArray(condition.OR)
+        );
+
+        if (searchConditionIndex !== -1) {
+          existingAnd[searchConditionIndex] = {
+            ...existingAnd[searchConditionIndex],
+            OR: [
+              ...existingAnd[searchConditionIndex].OR,
+              {
+                id: {
+                  in: customFieldIds,
+                },
+              },
+            ],
+          };
+        } else {
+          existingAnd.push({
+            OR: [
+              {
+                id: {
+                  in: customFieldIds,
+                },
+              },
+            ],
+          });
+        }
+
+        where = {
+          ...where,
+          AND: existingAnd,
+        };
+      }
+    }
     // Filter items by selected Item Group IDs
     if (itemGroupIds.length > 0) {
       const existingAnd = where.AND

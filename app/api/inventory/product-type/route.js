@@ -217,6 +217,58 @@ export async function GET(request) {
     if (updatedBy) {
       where.updateby = updatedBy;
     }
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
+
+    const query = searchParams.get("query")?.trim() || "";
+
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+        SELECT DISTINCT
+          pt."id"::text AS "id"
+        FROM public."PtoductType" AS pt
+        CROSS JOIN LATERAL jsonb_path_query(
+          pt."customFields"::jsonb,
+          '$.**'
+        ) AS json_value(value)
+        WHERE
+          pt."deletedAt" IS NULL
+          AND pt."customFields" IS NOT NULL
+          AND jsonb_typeof(json_value.value) IN (
+            'string',
+            'number',
+            'boolean'
+          )
+          AND (json_value.value #>> '{}')
+              ILIKE ${`%${query}%`}
+      `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id,
+      );
+
+      // Replace existing OR with combined search conditions.
+      where.OR = [
+        {
+          ProductType: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          Description: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
 
     const [total, data] = await Promise.all([
       prisma.ptoductType.count({ where }),

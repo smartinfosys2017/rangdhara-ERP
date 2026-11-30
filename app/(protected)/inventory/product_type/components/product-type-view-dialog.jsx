@@ -88,166 +88,161 @@ export default function ProductTypeViewDialog({
   const hasCustomFields = customFields && typeof customFields === "object" && !Array.isArray(customFields) && Object.keys(customFields).length > 0;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              Item Condition Details
-            </DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-            <DialogDescription>
-              View complete item condition information.
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
-              {/* Item Condition */}
+        <DialogHeader>
+          <DialogTitle>
+            Item Condition Details
+          </DialogTitle>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Layers className="h-4 w-4" />
-                  Item Condition
-                </div>
+          <DialogDescription>
+            View complete item condition information.
+          </DialogDescription>
+        </DialogHeader>
 
-                <p className="text-sm">{ProductType.ProductType || "-"}</p>
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
+            {/* Item Condition */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Layers className="h-4 w-4" />
+                Item Condition
               </div>
 
-              {/* DESCRIPTION */}
+              <p className="text-sm">{ProductType.ProductType || "-"}</p>
+            </div>
+
+            {/* DESCRIPTION */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Description
+              </div>
+
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                {ProductType.Description || "-"}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* STATUS */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Description
+                  {ProductType.status ? (
+                    <CheckCircle className="h-4 w-4 text-green-600" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-red-600" />
+                  )}
+                  Status
                 </div>
 
-                <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                  {ProductType.Description || "-"}
+                <p className="text-sm">
+                  {ProductType.status ? "Active" : "Inactive"}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* STATUS */}
+              {/* DEFAULT */}
 
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    {ProductType.status ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-red-600" />
-                    )}
-                    Status
-                  </div>
-
-                  <p className="text-sm">
-                    {ProductType.status ? "Active" : "Inactive"}
-                  </p>
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <CheckCircle className="h-4 w-4" />
+                  Default Item Condition
                 </div>
 
-                {/* DEFAULT */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <CheckCircle className="h-4 w-4" />
-                    Default Item Condition
-                  </div>
-
-                  <p className="text-sm">{ProductType.isDefault ? "Yes" : "No"}</p>
-                </div>
+                <p className="text-sm">{ProductType.isDefault ? "Yes" : "No"}</p>
               </div>
-              {hasCustomFields && (
-                <div className="rounded-lg border mt-3 mb-3">
-                  <div className="flex items-center gap-2 border-b p-4 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
+            </div>
+            {hasCustomFields && (
+              <div className="rounded-lg border mt-3 mb-3">
+                <div className="flex items-center gap-2 border-b p-4 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
 
-                  <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-                    {Object.entries(customFields).map(([key, value]) => (
-                      <div key={key} className="rounded-lg border bg-muted/30 p-4">
-                        <div className="mb-2 text-sm font-medium">{key}</div>
+                <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                  {Object.entries(customFields).map(([key, value]) => (
+                    <div key={key} className="rounded-lg border bg-muted/30 p-4">
+                      <div className="mb-2 text-sm font-medium">{key}</div>
 
-                        <div className="break-words text-sm text-muted-foreground">
-                          {formatCustomFieldValue(value)}
-                        </div>
+                      <div className="break-words text-sm text-muted-foreground">
+                        {formatCustomFieldValue(value)}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!hasCustomFields && (
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
-
-                  <p className="text-sm text-muted-foreground">
-                    No custom fields available.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* CREATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ProductType.createdAt)}</p>
-                </div>
-
-                {/* UPDATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(ProductType.updatedAt)}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
+            )}
 
-              {/* SYNC INFO */}
+            {!hasCustomFields && (
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                  No custom fields available.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* CREATED */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Database className="h-4 w-4" />
-                  Last Sync
+                  <Calendar className="h-4 w-4" />
+                  Created Date
                 </div>
 
-                <p className="text-sm">{formatDate(ProductType.lastSyncAt)}</p>
+                <p className="text-sm">{formatDate(ProductType.createdAt)}</p>
               </div>
 
-              {/* ID */}
+              {/* UPDATED */}
 
               <div className="rounded-lg border p-4">
-                <div className="mb-2 font-semibold">ID</div>
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
+                </div>
 
-                <p className="break-all text-sm text-muted-foreground">
-                  {ProductType.id || "-"}
-                </p>
+                <p className="text-sm">{formatDate(ProductType.updatedAt)}</p>
               </div>
-            </DialogBody>
-          </ScrollArea>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={closeDialog}>
-              Close
-            </Button>
-          </DialogFooter>
-        </div>
+            </div>
+
+            {/* SYNC INFO */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Database className="h-4 w-4" />
+                Last Sync
+              </div>
+
+              <p className="text-sm">{formatDate(ProductType.lastSyncAt)}</p>
+            </div>
+
+            {/* ID */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 font-semibold">ID</div>
+
+              <p className="break-all text-sm text-muted-foreground">
+                {ProductType.id || "-"}
+              </p>
+            </div>
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={closeDialog}>
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

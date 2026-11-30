@@ -68,6 +68,7 @@ export const MENU_SIDEBAR = [
   {
     title: "Setup",
     icon: Settings,
+    permission: "setup.list",
     children: [
       {
         title: "Settings",
@@ -79,30 +80,37 @@ export const MENU_SIDEBAR = [
               {
                 title: "General",
                 path: "/setup/settings/general/general",
+                permission: "setup.list",
               },
               {
                 title: "Company Info",
                 path: "/setup/settings/general/company-info",
+                permission: "setup.list",
               },
               {
                 title: "Localization",
                 path: "/setup/settings/general/localization",
+                permission: "setup.list",
               },
               {
                 title: "Email",
                 path: "/setup/settings/general/email",
+                permission: "setup.list",
               },
               {
                 title: "System Update",
                 path: "/setup/settings/system-update",
+                permission: "setup.list",
               },
               {
                 title: "System/Server Info",
                 path: "/setup/settings/system-info",
+                permission: "setup.list",
               },
               {
                 title: "DB Setup",
                 path: "/settings",
+                permission: "setup.list",
               },
             ],
           },
@@ -210,7 +218,10 @@ export const MENU_SIDEBAR = [
             path: "/setup/custom_fields",
             permission: "custom_fields.list",
           },
+
         ],
+
+
       },
       {
         title: "Staff",
@@ -350,8 +361,7 @@ export const MENU_SIDEBAR = [
       { title: "Items", path: "/sales/items", permission: "items.list" },
     ],
     permission: "customers.list",
-  },
-  { heading: "diveder" },
+  }, { heading: "diveder" },
   {
     title: "HR",
     children: [
@@ -418,7 +428,7 @@ export const MENU_SIDEBAR = [
             path: "/hr/Questionnaire/Question",
             permission: "question.list",
           },
-        ],
+        ]
       },
       {
         title: "Employee",
@@ -440,7 +450,7 @@ export const MENU_SIDEBAR = [
     icon: Users,
     path: "/production",
     permission: "production.list",
-  }, 
+  },
   { heading: "diveder" },
   {
     title: "inventory",
@@ -449,7 +459,7 @@ export const MENU_SIDEBAR = [
       {
         title: "Unit",
         path: "/inventory/unit",
-        permission: "unit.list",
+        permission: "unit.list"
       },
       {
         title: "Item Group",
@@ -477,17 +487,22 @@ export const MENU_SIDEBAR = [
         permission: "item_master.list",
       },
       {
+        title: "Item Rate",
+        path: "/inventory/item_rate",
+        permission: "item_rate.list",
+      },
+      {
         title: "Stock Movement",
         path: "/inventory/issue_receipt",
         permission: "issue_receipt.list",
       },
       {
-        title: "Inventory Register",
+        title: "Stock Register",
         path: "/inventory/inventory_register",
         permission: "issue_receipt.list",
       },
       {
-        title: "Inventory Change Log",
+        title: "Stock Change Log",
         path: "/inventory/inventory_change_log",
         permission: "issue_receipt.list",
       },
@@ -764,33 +779,39 @@ export const MENU_SIDEBAR = [
   {
     title: "User Management",
     icon: ShieldUser,
+    permission: "user-management.list",
     children: [
       {
         title: "Users",
         path: "/user-management/users",
+        permission: "user-management.list",
       },
       {
         title: "Roles",
         path: "/user-management/roles",
+        permission: "user-management.list",
       },
       {
         title: "Permissions",
         path: "/user-management/permissions",
+        permission: "user-management.list",
       },
       {
         title: "Account",
         path: "/user-management/account",
+        permission: "user-management.list",
       },
       {
         title: "Logs",
         path: "/user-management/logs",
+        permission: "user-management.list",
       },
       {
         title: "Settings",
         path: "/user-management/settings",
+        permission: "user-management.list",
       },
-    ],
-    permission: "user-management.list",
+    ],    
   },
   // {
   //   title: 'Store - Client',
@@ -935,6 +956,7 @@ export const MENU_SIDEBAR_COMPACT = [
   {
     title: "Setup",
     icon: Settings,
+    permission: "setup.list",
     children: [
       {
         title: "Settings",
@@ -946,30 +968,37 @@ export const MENU_SIDEBAR_COMPACT = [
               {
                 title: "General",
                 path: "/setup/settings/general/general",
+                permission: "setup.list",
               },
               {
                 title: "Company Info",
                 path: "/setup/settings/general/company-info",
+                permission: "setup.list",
               },
               {
                 title: "Localization",
                 path: "/setup/settings/general/localization",
+                permission: "setup.list",
               },
               {
                 title: "Email",
                 path: "/setup/settings/general/email",
+                permission: "setup.list",
               },
               {
                 title: "System Update",
                 path: "/setup/settings/system-update",
+                permission: "setup.list",
               },
               {
                 title: "System/Server Info",
                 path: "/setup/settings/system-info",
+                permission: "setup.list",
               },
               {
                 title: "DB Setup",
                 path: "/settings",
+                permission: "setup.list",
               },
             ],
           },
@@ -1035,6 +1064,7 @@ export const MENU_SIDEBAR_COMPACT = [
             path: "/setup/custom_fields",
             permission: "custom_fields.list",
           },
+
         ],
       },
       {
@@ -1247,7 +1277,7 @@ export const MENU_SIDEBAR_COMPACT = [
         path: "/hr/Questionnaire/Question",
         permission: "question.list",
       },
-    ],
+    ]
   },
   { heading: "diveder" },
   {
@@ -1264,7 +1294,7 @@ export const MENU_SIDEBAR_COMPACT = [
       {
         title: "Unit",
         path: "/inventory/unit",
-        permission: "unit.list",
+        permission: "unit.list"
       },
       {
         title: "Item Group",
@@ -1292,17 +1322,22 @@ export const MENU_SIDEBAR_COMPACT = [
         permission: "item_master.list",
       },
       {
+        title: "Item Rate",
+        path: "/inventory/item_rate",
+        permission: "item_rate.list",
+      },
+      {
         title: "Stock Movement",
         path: "/inventory/issue_receipt",
         permission: "issue_receipt.list",
       },
       {
-        title: "Inventory Register",
+        title: "Stock Register",
         path: "/inventory/inventory_register",
         permission: "issue_receipt.list",
       },
       {
-        title: "Inventory Change Log",
+        title: "Stock Change Log",
         path: "/inventory/inventory_change_log",
         permission: "issue_receipt.list",
       },
@@ -1592,33 +1627,39 @@ export const MENU_SIDEBAR_COMPACT = [
   {
     title: "User Management",
     icon: ShieldUser,
+    permission: "user-management.list",
     children: [
       {
         title: "Users",
         path: "/user-management/users",
+        permission: "user-management.list",
       },
       {
         title: "Roles",
         path: "/user-management/roles",
+        permission: "user-management.list",
       },
       {
         title: "Permissions",
         path: "/user-management/permissions",
+        permission: "user-management.list",
       },
       {
         title: "Account",
         path: "/user-management/account",
+        permission: "user-management.list",
       },
       {
         title: "Logs",
         path: "/user-management/logs",
+        permission: "user-management.list",
       },
       {
         title: "Settings",
         path: "/user-management/settings",
+        permission: "user-management.list",
       },
     ],
-    permission: "user-management.list",
   },
   // {
   //   title: 'Authentication',

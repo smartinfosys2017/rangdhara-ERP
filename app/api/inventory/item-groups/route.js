@@ -36,13 +36,13 @@ const getDateRange = (from, to) => {
     range:
       start || end
         ? {
-            ...(start ? { gte: start } : {}),
-            ...(end
-              ? {
-                  lt: new Date(end.getTime() + 24 * 60 * 60 * 1000),
-                }
-              : {}),
-          }
+          ...(start ? { gte: start } : {}),
+          ...(end
+            ? {
+              lt: new Date(end.getTime() + 24 * 60 * 60 * 1000),
+            }
+            : {}),
+        }
         : undefined,
   };
 };
@@ -76,21 +76,21 @@ const getItemGroupWhere = (searchParams) => {
 
       ...(query
         ? {
-            OR: [
-              {
-                groupName: {
-                  contains: query,
-                  mode: "insensitive",
-                },
+          OR: [
+            {
+              groupName: {
+                contains: query,
+                mode: "insensitive",
               },
-              {
-                description: {
-                  contains: query,
-                  mode: "insensitive",
-                },
+            },
+            {
+              description: {
+                contains: query,
+                mode: "insensitive",
               },
-            ],
-          }
+            },
+          ],
+        }
         : {}),
 
       ...(status === "active"
@@ -117,13 +117,12 @@ const logItemGroup = async ({ request, event, itemGroup, user }) => {
     userId: String(user.id),
     entityId: String(itemGroup.id),
     entityType: "inventory.item-group",
-    description: `Item Group ${
-      event === "create"
-        ? "created"
-        : event === "update"
-          ? "updated"
-          : "deleted"
-    }: ${itemGroup.groupName}`,
+    description: `Item Group ${event === "create"
+      ? "created"
+      : event === "update"
+        ? "updated"
+        : "deleted"
+      }: ${itemGroup.groupName}`,
     ipAddress: getClientIp(request),
   });
 };
@@ -243,11 +242,14 @@ export async function GET(request) {
       "description",
       "status",
       "isDefault",
+      "parentId",
       "createdAt",
       "updatedAt",
     ];
 
-    const sortField = allowedSortFields.includes(sort) ? sort : "createdAt";
+    const sortField = allowedSortFields.includes(sort)
+      ? sort
+      : "createdAt";
 
     const filterResult = getItemGroupWhere(searchParams);
 
@@ -262,7 +264,58 @@ export async function GET(request) {
     }
 
     const where = filterResult.where;
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
 
+    const query = searchParams.get("query")?.trim() || "";
+
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+        SELECT DISTINCT
+          ig."id"::text AS "id"
+        FROM public."item_groups" AS ig
+        CROSS JOIN LATERAL jsonb_path_query(
+          ig."customFields"::jsonb,
+          '$.**'
+        ) AS json_value(value)
+        WHERE
+          ig."deletedAt" IS NULL
+          AND ig."customFields" IS NOT NULL
+          AND jsonb_typeof(json_value.value) IN (
+            'string',
+            'number',
+            'boolean'
+          )
+          AND (json_value.value #>> '{}')
+              ILIKE ${`%${query}%`}
+      `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id,
+      );
+
+      // Replace existing OR with combined search conditions.
+      where.OR = [
+        {
+          groupName: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          description: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
     const [total, itemGroups] = await Promise.all([
       prisma.itemGroup.count({ where }),
 
@@ -273,6 +326,36 @@ export async function GET(request) {
         take: limit,
       }),
     ]);
+
+    // Collect parent IDs.
+    const parentIds = [
+      ...new Set(
+        itemGroups
+          .map((item) => item.parentId)
+          .filter(Boolean)
+          .map(String),
+      ),
+    ];
+
+    // Fetch parent item groups. 
+    const parentGroups = parentIds.length
+      ? await prisma.itemGroup.findMany({
+        where: {
+          id: { in: parentIds },
+        },
+        select: {
+          id: true,
+          groupName: true,
+        },
+      })
+      : [];
+
+    const parentMap = new Map(
+      parentGroups.map((parent) => [
+        String(parent.id),
+        parent.groupName || "-",
+      ]),
+    );
 
     // Collect creator and updater IDs.
     const userIds = [
@@ -287,23 +370,29 @@ export async function GET(request) {
     // Fetch corresponding user names.
     const users = userIds.length
       ? await prisma.user.findMany({
-          where: {
-            id: { in: userIds },
-          },
-          select: {
-            id: true,
-            name: true,
-          },
-        })
+        where: {
+          id: { in: userIds },
+        },
+        select: {
+          id: true,
+          name: true,
+        },
+      })
       : [];
 
     const userMap = new Map(
-      users.map((user) => [String(user.id), user.name || "-"]),
+      users.map((user) => [
+        String(user.id),
+        user.name || "-",
+      ]),
     );
 
-    // Attach creator and updater names.
+    // Attach parent, creator, and updater names.
     const data = itemGroups.map((item) => ({
       ...item,
+      parentName: item.parentId
+        ? parentMap.get(String(item.parentId)) || "-"
+        : "-",
       createdByName: userMap.get(String(item.createby)) || "-",
       updatedByName: userMap.get(String(item.updateby)) || "-",
     }));
@@ -772,9 +861,8 @@ export async function PATCH(request) {
         userId: String(user.id),
         entityId: String(item.id),
         entityType: "inventory.item-group",
-        description: `Item Group marked ${
-          body.status ? "active" : "inactive"
-        }: ${item.groupName}`,
+        description: `Item Group marked ${body.status ? "active" : "inactive"
+          }: ${item.groupName}`,
         ipAddress: getClientIp(request),
       });
     }

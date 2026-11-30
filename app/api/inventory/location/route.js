@@ -5,9 +5,6 @@ import { checkMenuAccess } from "@/lib/module-access";
 import { systemLog } from "@/services/system-log";
 import { getAuthenticatedUser } from "@/lib/auth-user";
 
-// ======================================================
-// HELPERS
-// ======================================================
 
 const getClientIp = (request) =>
   request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
@@ -129,10 +126,6 @@ const logLocation = async ({ request, event, location, user }) => {
   });
 };
 
-// ======================================================
-// GET LOCATION LIST
-// ======================================================
-
 export async function GET(request) {
   try {
     const accessError = await checkMenuAccess("location");
@@ -143,17 +136,17 @@ export async function GET(request) {
 
     const page = Math.max(
       1,
-      Number.parseInt(searchParams.get("page") || "1", 10) || 1,
+      Number.parseInt(searchParams.get("page") || "1", 10) || 1
     );
 
     const requestedLimit = Number.parseInt(
       searchParams.get("limit") || "10",
-      10,
+      10
     );
 
     const limit = Math.min(
       10000,
-      Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 10),
+      Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 10)
     );
 
     const sort = searchParams.get("sort") || "createdAt";
@@ -168,7 +161,15 @@ export async function GET(request) {
       "updatedAt",
     ];
 
-    const sortField = allowedSortFields.includes(sort) ? sort : "createdAt";
+    const sortField = allowedSortFields.includes(sort)
+      ? sort
+      : "createdAt";
+
+    const keyword = (
+      searchParams.get("query") ||
+      searchParams.get("search") ||
+      ""
+    ).trim();
 
     const filterResult = getLocationWhere(searchParams);
 
@@ -178,38 +179,89 @@ export async function GET(request) {
           success: false,
           message: filterResult.error,
         },
-        { status: 400 },
+        { status: 400 }
       );
     }
 
-    const where = filterResult.where;
+    const where = { ...filterResult.where };
+
+    if (keyword) {
+
+      const customFieldMatches = await prisma.$queryRaw`
+        SELECT DISTINCT
+          l."id"::text AS "id"
+        FROM public.location AS l
+        CROSS JOIN LATERAL jsonb_path_query(
+          l."customFields"::jsonb,
+          '$.**'
+        ) AS json_value(value)
+        WHERE
+          l."deletedAt" IS NULL
+          AND l."customFields" IS NOT NULL
+          AND jsonb_typeof(json_value.value) IN (
+            'string',
+            'number',
+            'boolean'
+          )
+          AND (json_value.value #>> '{}')
+              ILIKE ${`%${keyword}%`}
+      `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      where.OR = [
+        {
+          locationName: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          locationCode: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
 
     const [total, locations] = await Promise.all([
-      prisma.location.count({ where }),
+      prisma.location.count({
+        where,
+      }),
 
       prisma.location.findMany({
         where,
-        orderBy: { [sortField]: dir },
+        orderBy: {
+          [sortField]: dir,
+        },
         skip: (page - 1) * limit,
         take: limit,
       }),
     ]);
 
-    // Collect creator and updater IDs.
     const userIds = [
       ...new Set(
         locations
           .flatMap((item) => [item.createby, item.updateby])
           .filter(Boolean)
-          .map(String),
+          .map(String)
       ),
     ];
 
-    // Fetch corresponding user names.
     const users = userIds.length
       ? await prisma.user.findMany({
         where: {
-          id: { in: userIds },
+          id: {
+            in: userIds,
+          },
         },
         select: {
           id: true,
@@ -219,10 +271,16 @@ export async function GET(request) {
       : [];
 
     const userMap = new Map(
-      users.map((user) => [String(user.id), user.name || "-"]),
+      users.map((user) => [
+        String(user.id),
+        user.name || "-",
+      ])
     );
 
-    // Attach creator and updater names.
+    // ==================================================
+    // ATTACH CREATOR AND UPDATER NAMES
+    // ==================================================
+
     const data = locations.map((item) => ({
       ...item,
       createdByName: userMap.get(String(item.createby)) || "-",
@@ -241,14 +299,14 @@ export async function GET(request) {
       },
     });
   } catch (error) {
-    console.error("LOCATION LIST ERROR", error);
+    console.error("LOCATION LIST ERROR:", error);
 
     return NextResponse.json(
       {
         success: false,
         message: error.message || "Failed to fetch locations.",
       },
-      { status: 500 },
+      { status: 500 }
     );
   }
 }
@@ -607,12 +665,12 @@ export async function PUT(request) {
       );
     }
     const updatedCustomFields =
-        body.customFields !== undefined
-          ? body.customFields
-          : existing.customFields ?? {};
-      if (body.customFields !== undefined) {
-        updateData.customFields = updatedCustomFields;
-      }
+      body.customFields !== undefined
+        ? body.customFields
+        : existing.customFields ?? {};
+    if (body.customFields !== undefined) {
+      updateData.customFields = updatedCustomFields;
+    }
     // Update Location
     const updated = await prisma.location.update({
       where: {

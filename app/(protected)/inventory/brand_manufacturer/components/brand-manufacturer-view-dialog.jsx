@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 
 // =======================================================
 // FORMAT DATE
@@ -97,11 +97,10 @@ const formatCustomFieldValue = (value) => {
 // =======================================================
 // COMPONENT
 // =======================================================
-
 export default function BrandManufacturersViewDialog({
   open,
   closeDialog,
-  BrandManufacturers,
+  BrandManufacturer: BrandManufacturers,
 }) {
   if (!BrandManufacturers) {
     return null;
@@ -139,222 +138,215 @@ export default function BrandManufacturersViewDialog({
     "-";
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              Brand/Manufacturer Details
-            </DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }} >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-            <DialogDescription>
-              View complete brand/manufacturer information.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            Brand/Manufacturer Details
+          </DialogTitle>
 
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
+          <DialogDescription>
+            View complete brand/manufacturer information.
+          </DialogDescription>
+        </DialogHeader>
 
-              {/* BRAND NAME */}
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Building2 className="h-4 w-4" />
-                  Brand Name
-                </div>
+            {/* BRAND NAME */}
 
-                <p className="break-words text-sm">
-                  {brandName}
-                </p>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Building2 className="h-4 w-4" />
+                Brand Name
               </div>
 
-              {/* MANUFACTURER NAME */}
+              <p className="break-words text-sm">
+                {brandName}
+              </p>
+            </div>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Building2 className="h-4 w-4" />
-                  Manufacturer Name
-                </div>
+            {/* MANUFACTURER NAME */}
 
-                <p className="break-words text-sm">
-                  {manufacturerName}
-                </p>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Building2 className="h-4 w-4" />
+                Manufacturer Name
               </div>
 
-              {/* WEBSITE URL */}
+              <p className="break-words text-sm">
+                {manufacturerName}
+              </p>
+            </div>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Globe className="h-4 w-4" />
-                  Website URL
-                </div>
+            {/* WEBSITE URL */}
 
-                {websiteURL !== "-" ? (
-                  <a
-                    href={websiteURL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="break-all text-sm text-primary underline underline-offset-4 hover:opacity-80"
-                  >
-                    {websiteURL}
-                  </a>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Globe className="h-4 w-4" />
+                Website URL
+              </div>
+
+              {websiteURL !== "-" ? (
+                <a
+                  href={websiteURL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all text-sm text-primary underline underline-offset-4 hover:opacity-80"
+                >
+                  {websiteURL}
+                </a>
+              ) : (
+                <p className="text-sm">-</p>
+              )}
+            </div>
+
+            {/* DESCRIPTION */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Description
+              </div>
+
+              <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                {description}
+              </p>
+            </div>
+
+            {/* STATUS */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                {BrandManufacturers.status ? (
+                  <CheckCircle className="h-4 w-4 text-green-600" />
                 ) : (
-                  <p className="text-sm">-</p>
+                  <XCircle className="h-4 w-4 text-red-600" />
                 )}
+
+                Status
               </div>
 
-              {/* DESCRIPTION */}
+              <p className="text-sm">
+                {BrandManufacturers.status ? "Active" : "Inactive"}
+              </p>
+            </div>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Description
+            {/* CUSTOM FIELDS */}
+
+            <div className="rounded-lg border">
+              <div className="flex items-center gap-2 border-b p-4 font-semibold">
+                <Settings2 className="h-4 w-4" />
+                Custom Fields
+              </div>
+
+              {hasCustomFields ? (
+                <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                  {Object.entries(customFields).map(([key, value]) => (
+                    <div
+                      key={key}
+                      className="rounded-lg border bg-muted/30 p-4"
+                    >
+                      <div className="mb-2 text-sm font-medium">
+                        {key}
+                      </div>
+
+                      <div className="break-words text-sm text-muted-foreground">
+                        {formatCustomFieldValue(value)}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                  {description}
+              ) : (
+                <p className="p-4 text-sm text-muted-foreground">
+                  No custom fields available.
                 </p>
-              </div>
+              )}
+            </div>
 
-              {/* STATUS */}
+            {/* AUDIT DETAILS */}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+              {/* CREATED DATE */}
 
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  {BrandManufacturers.status ? (
-                    <CheckCircle className="h-4 w-4 text-green-600" />
-                  ) : (
-                    <XCircle className="h-4 w-4 text-red-600" />
-                  )}
-
-                  Status
+                  <Calendar className="h-4 w-4" />
+                  Created Date
                 </div>
 
                 <p className="text-sm">
-                  {BrandManufacturers.status ? "Active" : "Inactive"}
+                  {formatDate(BrandManufacturers.createdAt)}
                 </p>
               </div>
 
-              {/* CUSTOM FIELDS */}
-
-              <div className="rounded-lg border">
-                <div className="flex items-center gap-2 border-b p-4 font-semibold">
-                  <Settings2 className="h-4 w-4" />
-                  Custom Fields
-                </div>
-
-                {hasCustomFields ? (
-                  <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-                    {Object.entries(customFields).map(([key, value]) => (
-                      <div
-                        key={key}
-                        className="rounded-lg border bg-muted/30 p-4"
-                      >
-                        <div className="mb-2 text-sm font-medium">
-                          {key}
-                        </div>
-
-                        <div className="break-words text-sm text-muted-foreground">
-                          {formatCustomFieldValue(value)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="p-4 text-sm text-muted-foreground">
-                    No custom fields available.
-                  </p>
-                )}
-              </div>
-
-              {/* AUDIT DETAILS */}
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-
-                {/* CREATED DATE */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDate(BrandManufacturers.createdAt)}
-                  </p>
-                </div>
-
-                {/* UPDATED DATE */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">
-                    {formatDate(BrandManufacturers.updatedAt)}
-                  </p>
-                </div>
-
-                {/* CREATED BY */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <User className="h-4 w-4" />
-                    Created By
-                  </div>
-
-                  <p className="break-words text-sm">
-                    {createdBy}
-                  </p>
-                </div>
-
-                {/* UPDATED BY */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <User className="h-4 w-4" />
-                    Updated By
-                  </div>
-
-                  <p className="break-words text-sm">
-                    {updatedBy}
-                  </p>
-                </div>
-              </div>
-
-              {/* ID */}
+              {/* UPDATED DATE */}
 
               <div className="rounded-lg border p-4">
-                <div className="mb-2 font-semibold">
-                  ID
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
                 </div>
 
-                <p className="break-all text-sm text-muted-foreground">
-                  {BrandManufacturers.id || "-"}
+                <p className="text-sm">
+                  {formatDate(BrandManufacturers.updatedAt)}
                 </p>
               </div>
 
-            </DialogBody>
-          </ScrollArea>
+              {/* CREATED BY */}
 
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={closeDialog}
-            >
-              Close
-            </Button>
-          </DialogFooter>
-        </div>
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <User className="h-4 w-4" />
+                  Created By
+                </div>
+
+                <p className="break-words text-sm">
+                  {createdBy}
+                </p>
+              </div>
+
+              {/* UPDATED BY */}
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <User className="h-4 w-4" />
+                  Updated By
+                </div>
+
+                <p className="break-words text-sm">
+                  {updatedBy}
+                </p>
+              </div>
+            </div>
+
+            {/* ID */}
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 font-semibold">
+                ID
+              </div>
+
+              <p className="break-all text-sm text-muted-foreground">
+                {BrandManufacturers.id || "-"}
+              </p>
+            </div>
+
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={closeDialog}
+          >
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

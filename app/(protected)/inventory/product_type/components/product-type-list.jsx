@@ -185,6 +185,52 @@ const getUpdatedByName = (item) =>
   item?.updatedByUser?.name ||
   item?.updatebyUser?.name ||
   "-";
+const parseCustomFields = (value) => {
+  if (!value) return {};
+
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  return typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+  return String(key)
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  if (Array.isArray(value)) {
+    return value.join(", ");
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+};
 const ProductTypeList = () => {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
@@ -204,7 +250,7 @@ const ProductTypeList = () => {
     pageSize: 10,
   });
 
-  const [sorting, setSorting] = useState([{ id: "createdAt", desc: true }]);
+  const [sorting, setSorting] = useState([{ id: "ProductType", asc: true }]);
 
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -411,7 +457,23 @@ const ProductTypeList = () => {
 
   const productTypes = data?.data || [];
   const totalRecords = Number(data?.pagination?.total || 0);
+  // ===================================================
+  // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+  // ===================================================
 
+  const customFieldKeys = useMemo(() => {
+    const keys = new Set();
+
+    productTypes.forEach((location) => {
+      const customFields = parseCustomFields(location.customFields);
+
+      Object.keys(customFields).forEach((key) => {
+        keys.add(key);
+      });
+    });
+
+    return Array.from(keys);
+  }, [productTypes]);
   const currentPageIds = useMemo(
     () => productTypes.map((item) => String(item.id)),
     [productTypes],
@@ -441,7 +503,7 @@ const ProductTypeList = () => {
     });
   }, [allCurrentPageSelected, currentPageIds]);
 
-  // Clear selected rows when the result set or page changes.
+  // Clear selected rows when the result set or page changes. 
   useEffect(() => {
     setSelectedIds([]);
   }, [
@@ -560,6 +622,7 @@ const ProductTypeList = () => {
       "Item Condition": item.ProductType || "",
       Description: item.Description || "",
       Status: isActiveStatus(item.status) ? "Active" : "Inactive",
+      Default: item.isDefault ? "Yes" : "No",
       "Created Date": item.createdAt
         ? new Date(item.createdAt).toLocaleString()
         : "",
@@ -577,6 +640,7 @@ const ProductTypeList = () => {
       { wch: 30 },
       { wch: 45 },
       { wch: 14 },
+      { wch: 12 },
       { wch: 22 },
       { wch: 25 },
       { wch: 22 },
@@ -643,6 +707,7 @@ const ProductTypeList = () => {
           <td>${escapeHtml(item.ProductType)}</td>
           <td>${escapeHtml(item.Description || "-")}</td>
           <td>${isActiveStatus(item.status) ? "Active" : "Inactive"}</td>
+          <td>${item.isDefault ? "Yes" : "No"}</td>
           <td>${escapeHtml(item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "-")}</td>
           <td>${escapeHtml(getCreatedByName(item))}</td>
           <td>${escapeHtml(item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "-")}</td>
@@ -713,6 +778,7 @@ const ProductTypeList = () => {
                   <th>Item Condition</th>
                   <th>Description</th>
                   <th>Status</th>
+                  <th>Default</th>
                   <th>Created Date</th>
                   <th>Created By</th>
                   <th>Updated Date</th>
@@ -1476,6 +1542,51 @@ const ProductTypeList = () => {
         },
       },
       {
+        accessorKey: "isDefault",
+        id: "isDefault",
+        header: "Default",
+        cell: ({ row }) => <span>{row.original.isDefault ? "Yes" : "No"}</span>,
+        size: 100,
+      },
+      // ===================================================
+      // DYNAMIC CUSTOM FIELDS COLUMNS
+      // ===================================================
+      ...customFieldKeys.map((key) => ({
+        id: `customFields.${key}`,
+
+        accessorFn: (row) => {
+          const customFields = parseCustomFields(row.customFields);
+          return customFields[key];
+        },
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title={formatCustomFieldLabel(key)}
+            column={column}
+            visibility
+          />
+        ),
+        meta: {
+          headerTitle: formatCustomFieldLabel(key),
+        },
+        cell: ({ row }) => {
+          const customFields = parseCustomFields(
+            row.original.customFields
+          );
+
+          return (
+            <span
+              className="block max-w-[220px] truncate"
+              title={formatCustomFieldValue(customFields[key])}
+            >
+              {formatCustomFieldValue(customFields[key])}
+            </span>
+          );
+        },
+        size: 180,
+        enableSorting: false,
+      })),
+      {
         accessorKey: "createdAt",
         id: "createdAt",
         header: ({ column }) => (
@@ -1675,6 +1786,7 @@ const ProductTypeList = () => {
       bulkLoading,
       toggleCurrentPageSelection,
       toggleRowSelection,
+      customFieldKeys,
       canView,
       canEdit,
       canManage,

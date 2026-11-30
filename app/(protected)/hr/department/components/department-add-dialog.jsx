@@ -1,28 +1,30 @@
-'use client';
+"use client";
 
-import { useEffect } from 'react';
+import { useEffect, useState } from "react";
+
 import {
   RiCheckboxCircleFill,
   RiErrorWarningFill,
-} from '@remixicon/react';
+} from "@remixicon/react";
 
 import {
   useMutation,
   useQueryClient,
-} from '@tanstack/react-query';
+} from "@tanstack/react-query";
 
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
+import { useForm } from "react-hook-form";
 
-import { apiFetch } from '@/lib/api';
+import { toast } from "sonner";
+
+import { apiFetch } from "@/lib/api";
 
 import {
   Alert,
   AlertIcon,
   AlertTitle,
-} from '@/components/ui/alert';
+} from "@/components/ui/alert";
 
-import { Button } from '@/components/ui/button';
+import { Button } from "@/components/ui/button";
 
 import {
   Dialog,
@@ -31,7 +33,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from "@/components/ui/dialog";
 
 import {
   Form,
@@ -40,47 +42,132 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-} from '@/components/ui/form';
+} from "@/components/ui/form";
 
-import { Input } from '@/components/ui/input';
+import { Input } from "@/components/ui/input";
 
-import { LoaderCircleIcon } from 'lucide-react';
+import { LoaderCircleIcon } from "lucide-react";
 
-const DepartmentEditDialog = ({
+const DepartmentAddDialog = ({
   open,
   closeDialog,
-  department,
   onSuccess,
 }) => {
   const queryClient =
     useQueryClient();
 
+  const [editingDepartment, setEditingDepartment] =
+    useState(null);
+
+  /*
+  |--------------------------------------------------------------------------
+  | Form
+  |--------------------------------------------------------------------------
+  */
+
   const form = useForm({
     defaultValues: {
-      name: '',
+      name: "",
     },
 
-    mode: 'onSubmit',
+    mode: "onSubmit",
   });
 
   /*
   |--------------------------------------------------------------------------
-  | Populate form when department changes
+  | Listen for Edit
   |--------------------------------------------------------------------------
   */
 
   useEffect(() => {
-    if (department) {
+    const handleEdit =
+      (event) => {
+        const department =
+          event.detail;
+
+        if (!department) {
+          return;
+        }
+
+        setEditingDepartment(
+          department
+        );
+
+        form.reset({
+          name:
+            department.name || "",
+        });
+      };
+
+    window.addEventListener(
+      "department-edit",
+      handleEdit
+    );
+
+    return () => {
+      window.removeEventListener(
+        "department-edit",
+        handleEdit
+      );
+    };
+  }, [form]);
+
+  /*
+  |--------------------------------------------------------------------------
+  | Reset
+  |--------------------------------------------------------------------------
+  */
+
+  useEffect(() => {
+    if (open) {
+      setEditingDepartment(
+        null
+      );
+
       form.reset({
-        name:
-          department.name || '',
-      });
-    } else {
-      form.reset({
-        name: '',
+        name: "",
       });
     }
-  }, [department, form]);
+  }, [open, form]);
+
+  /*
+  |--------------------------------------------------------------------------
+  | Open Edit Dialog
+  |--------------------------------------------------------------------------
+  */
+
+  useEffect(() => {
+    const handleEdit =
+      (event) => {
+        const department =
+          event.detail;
+
+        if (!department) {
+          return;
+        }
+
+        setEditingDepartment(
+          department
+        );
+
+        form.reset({
+          name:
+            department.name || "",
+        });
+      };
+
+    window.addEventListener(
+      "department-edit",
+      handleEdit
+    );
+
+    return () => {
+      window.removeEventListener(
+        "department-edit",
+        handleEdit
+      );
+    };
+  }, [form]);
 
   /*
   |--------------------------------------------------------------------------
@@ -90,23 +177,28 @@ const DepartmentEditDialog = ({
 
   const mutation = useMutation({
     mutationFn: async (values) => {
+      const isEditing =
+        Boolean(
+          editingDepartment?.id
+        );
+
       const response =
         await apiFetch(
-          '/api/settings/support/department',
+          "/api/hr/departments",
           {
-            method: department
-              ? 'PUT'
-              : 'POST',
+            method: isEditing
+              ? "PUT"
+              : "POST",
 
             headers: {
-              'Content-Type':
-                'application/json',
+              "Content-Type":
+                "application/json",
             },
 
             body: JSON.stringify(
-              department
+              isEditing
                 ? {
-                    id: department.id,
+                    id: editingDepartment.id,
                     name: values.name.trim(),
                   }
                 : {
@@ -131,14 +223,28 @@ const DepartmentEditDialog = ({
       ) {
         throw new Error(
           result?.message ||
-            'Unable to save department.'
+            (isEditing
+              ? "Failed to update department."
+              : "Failed to add department.")
         );
       }
 
       return result;
     },
 
+    /*
+    |--------------------------------------------------------------------------
+    | Success
+    |--------------------------------------------------------------------------
+    */
+
     onSuccess: async (result) => {
+      const message =
+        result?.message ||
+        (editingDepartment
+          ? "Department updated successfully."
+          : "Department added successfully.");
+
       toast.custom(
         () => (
           <Alert
@@ -151,34 +257,43 @@ const DepartmentEditDialog = ({
             </AlertIcon>
 
             <AlertTitle>
-              {result?.message ||
-                (department
-                  ? 'Department updated successfully'
-                  : 'Department added successfully')}
+              {message}
             </AlertTitle>
           </Alert>
         ),
         {
-          position: 'top-center',
+          position: "top-center",
         }
       );
 
       queryClient.invalidateQueries({
         queryKey: [
-          'support-departments',
+          "support-departments",
         ],
       });
 
-      form.reset();
+      setEditingDepartment(
+        null
+      );
+
+      form.reset({
+        name: "",
+      });
       if (onSuccess) {
-        await onSuccess(
-          result?.data ||
-            result?.department ||
-            result
-        );
-      }
+          await onSuccess(
+            result?.data ||
+              result?.department ||
+              result
+          );
+        }
       closeDialog();
     },
+
+    /*
+    |--------------------------------------------------------------------------
+    | Error
+    |--------------------------------------------------------------------------
+    */
 
     onError: (error) => {
       toast.custom(
@@ -193,20 +308,27 @@ const DepartmentEditDialog = ({
             </AlertIcon>
 
             <AlertTitle>
-              {error.message}
+              {error?.message ||
+                "Something went wrong."}
             </AlertTitle>
           </Alert>
         ),
         {
-          position: 'top-center',
+          position: "top-center",
         }
       );
     },
   });
 
+  /*
+  |--------------------------------------------------------------------------
+  | Processing
+  |--------------------------------------------------------------------------
+  */
+
   const isProcessing =
     mutation.status ===
-    'pending';
+    "pending";
 
   /*
   |--------------------------------------------------------------------------
@@ -216,13 +338,13 @@ const DepartmentEditDialog = ({
 
   const handleSubmit = (values) => {
     const name =
-      values.name?.trim();
+      values.name?.trim() || "";
 
     if (!name) {
-      form.setError('name', {
-        type: 'manual',
+      form.setError("name", {
+        type: "manual",
         message:
-          'Department name is required.',
+          "Department name is required.",
       });
 
       return;
@@ -235,7 +357,7 @@ const DepartmentEditDialog = ({
 
   /*
   |--------------------------------------------------------------------------
-  | Dialog close
+  | Close
   |--------------------------------------------------------------------------
   */
 
@@ -244,14 +366,29 @@ const DepartmentEditDialog = ({
       return;
     }
 
-    form.reset();
+    setEditingDepartment(
+      null
+    );
+
+    form.reset({
+      name: "",
+    });
 
     closeDialog();
   };
 
+  /*
+  |--------------------------------------------------------------------------
+  | Render
+  |--------------------------------------------------------------------------
+  */
+
   return (
     <Dialog
-      open={open}
+      open={
+        open ||
+        Boolean(editingDepartment)
+      }
       onOpenChange={(value) => {
         if (!value) {
           handleClose();
@@ -261,9 +398,9 @@ const DepartmentEditDialog = ({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {department
-              ? 'Edit Department'
-              : 'Add Department'}
+            {editingDepartment
+              ? "Edit Department"
+              : "Add Department"}
           </DialogTitle>
         </DialogHeader>
 
@@ -277,7 +414,9 @@ const DepartmentEditDialog = ({
               <FormField
                 control={form.control}
                 name="name"
-                render={({ field }) => (
+                render={({
+                  field,
+                }) => (
                   <FormItem>
                     <FormLabel>
                       Department Name
@@ -286,10 +425,10 @@ const DepartmentEditDialog = ({
                     <FormControl>
                       <Input
                         placeholder="Enter department name"
-                        {...field}
                         disabled={
                           isProcessing
                         }
+                        {...field}
                       />
                     </FormControl>
 
@@ -303,7 +442,9 @@ const DepartmentEditDialog = ({
               <Button
                 type="button"
                 variant="outline"
-                onClick={handleClose}
+                onClick={
+                  handleClose
+                }
                 disabled={
                   isProcessing
                 }
@@ -323,9 +464,9 @@ const DepartmentEditDialog = ({
                   <LoaderCircleIcon className="animate-spin" />
                 )}
 
-                {department
-                  ? 'Update Department'
-                  : 'Add Department'}
+                {editingDepartment
+                  ? "Update Department"
+                  : "Add Department"}
               </Button>
             </DialogFooter>
           </form>
@@ -335,4 +476,4 @@ const DepartmentEditDialog = ({
   );
 };
 
-export default DepartmentEditDialog;
+export default DepartmentAddDialog;

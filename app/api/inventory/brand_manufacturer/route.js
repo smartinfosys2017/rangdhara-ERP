@@ -279,7 +279,65 @@ export async function GET(request) {
     }
 
     const where = filterResult.where;
+    // ======================================================
+    // DYNAMIC CUSTOM FIELDS SEARCH
+    // ======================================================
 
+    const query = searchParams.get("query")?.trim() || "";
+
+    if (query) {
+      const customFieldMatches = await prisma.$queryRaw`
+        SELECT DISTINCT
+          bm."id"::text AS "id"
+        FROM public."BrandManufacturer" AS bm
+        CROSS JOIN LATERAL jsonb_path_query(
+          bm."customFields"::jsonb,
+          '$.**'
+        ) AS json_value(value)
+        WHERE
+          bm."deletedAt" IS NULL
+          AND bm."customFields" IS NOT NULL
+          AND jsonb_typeof(json_value.value) IN (
+            'string',
+            'number',
+            'boolean'
+          )
+          AND (json_value.value #>> '{}')
+              ILIKE ${`%${query}%`}
+      `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id,
+      );
+
+      // Combine normal fields and dynamic customFields search.
+      // Replace existing OR to avoid AND intersection.
+      where.OR = [
+        {
+          brandName: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          manufacturerName: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          websiteURL: {
+            contains: query,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
     const [total, records] = await Promise.all([
       prisma.brandManufacturer.count({ where }),
 

@@ -323,7 +323,11 @@ export async function GET(request) {
 
     const dir =
       searchParams.get("dir") === "asc" ? "asc" : "desc";
-
+    const keyword = (
+      searchParams.get("query") ||
+      searchParams.get("search") ||
+      ""
+    ).trim();
     const filterResult = getMachineWhere(searchParams);
 
     if (filterResult.error) {
@@ -336,7 +340,76 @@ export async function GET(request) {
       );
     }
 
-    const where = filterResult.where;
+    const where = { ...filterResult.where };
+
+    // ==================================================
+    // SEARCH MACHINE FIELDS AND DYNAMIC CUSTOM FIELDS
+    // ==================================================
+
+    if (keyword) {
+      const customFieldMatches = await prisma.$queryRaw`
+    SELECT DISTINCT
+      m."id"::text AS "id"
+    FROM public."machine_master" AS m
+    CROSS JOIN LATERAL jsonb_path_query(
+      m."customFields"::jsonb,
+      '$.**'
+    ) AS json_value(value)
+    WHERE
+      m."deletedAt" IS NULL
+      AND m."customFields" IS NOT NULL
+      AND jsonb_typeof(json_value.value) IN (
+        'string',
+        'number',
+        'boolean'
+      )
+      AND (json_value.value #>> '{}')
+          ILIKE ${`%${keyword}%`}
+  `;
+
+      const customFieldIds = customFieldMatches.map(
+        (item) => item.id
+      );
+
+      // Preserve existing machine search conditions.
+      where.OR = [
+        {
+          machineNumber: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          machineName: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          machineCode: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          OperateId: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          comment: {
+            contains: keyword,
+            mode: "insensitive",
+          },
+        },
+        {
+          id: {
+            in: customFieldIds,
+          },
+        },
+      ];
+    }
 
     const [total, machines] = await Promise.all([
       prisma.machineMaster.count({ where }),

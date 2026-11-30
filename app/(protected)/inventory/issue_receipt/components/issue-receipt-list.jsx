@@ -113,6 +113,52 @@ const formatDate = (value) => {
     ? "-"
     : date.toLocaleDateString();
 };
+const parseCustomFields = (value) => {
+  if (!value) return {};
+
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  return typeof value === "object" && !Array.isArray(value)
+    ? value
+    : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+  return String(key)
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  if (Array.isArray(value)) {
+    return value.join(", ");
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+};
 const createIssueReceiptNotification = async ({
   action,
   title,
@@ -188,79 +234,116 @@ const getReceiptLabel = (item) => {
   return "Stock Movement";
 };
 
-// One definition drives both the Excel export and the print report.
 const REPORT_COLUMNS = [
-  { label: "ID", width: 14, get: (r) => r.id },
-  { label: "Challan No", width: 20, get: (r) => r.ReciptChallanNo },
-  { label: "Item Group", width: 22, get: (r) => r.ItemGroupName },
-  { label: "Item", width: 28, get: (r) => r.ItemMasterName },
-  { label: "Item Type", width: 18, get: (r) => r.ItemTypeName },
-  { label: "Item Brand", width: 20, get: (r) => r.ItemBrandName || r.ItemBrandid },
-  { label: "Transaction Type", width: 20, get: (r) => r.TransactionTypeName },
-
+  {
+    label: "ID",
+    width: 14,
+    get: (r) => (r?.id ? `#${String(r.id).substring(0, 8)}` : "-"),
+  },
+  { label: "Item", width: 25, get: (r) => r?.ItemMasterName || "-" },
+  { label: "Item Group", width: 22, get: (r) => r?.ItemGroupName || "-" },
+  { label: "Item Type", width: 20, get: (r) => r?.ItemTypeName || "-" },
+  {
+    label: "Transaction Type",
+    width: 22,
+    get: (r) => r?.TransactionTypeName || "-",
+  },
   {
     label: "Issue Date",
-    width: 14,
+    width: 18,
     get: (r) =>
       r?.TransactionTypeName?.toLowerCase() === "issue"
-        ? formatDate(r.IssueDate)
+        ? formatDate(r?.IssueDate)
         : "-",
   },
   {
     label: "Receipt Date",
-    width: 14,
+    width: 18,
     get: (r) =>
       r?.TransactionTypeName?.toLowerCase() === "receipt"
-        ? formatDate(r.IssueDate)
+        ? formatDate(r?.ReceiptDate || r?.IssueDate)
         : "-",
   },
-
-  { label: "Previous Balance", width: 16, get: (r) => r.PreviousBalance },
-  { label: "Qty", width: 10, get: (r) => r.Qty },
-  { label: "Price", width: 12, get: (r) => r.Price },
-  { label: "Balance", width: 12, get: (r) => r.Balance },
-  { label: "Issue By", width: 18, get: (r) => r.IssueByName },
-  { label: "Gate Pass No", width: 16, get: (r) => r.GetPassNo },
   {
-    label: "Date Of Receive",
-    width: 16,
-    get: (r) => formatDate(r.DateOfRecive),
+    label: "Requisition Supply No",
+    width: 24,
+    get: (r) => getDisplayValue(r?.RequisitionSupplyNo),
   },
-  { label: "Received By", width: 18, get: (r) => r.ReceivedByName },
-  { label: "Requisition Supply No", width: 22, get: (r) => r.RequisitionSupplyNo },
   {
     label: "Requisition Supply Date",
-    width: 22,
-    get: (r) => formatDate(r.RequisitionSupplyDate),
+    width: 24,
+    get: (r) => formatDate(r?.RequisitionSupplyDate),
   },
-  { label: "Purchase No", width: 18, get: (r) => r.PurchaseNo },
+  { label: "Purchase No", width: 18, get: (r) => getDisplayValue(r?.PurchaseNo) },
+  { label: "Purchase Date", width: 18, get: (r) => formatDate(r?.PurchaseDate) },
   {
-    label: "Purchase Date",
-    width: 16,
-    get: (r) => formatDate(r.PurchaseDate),
+    label: "Destination Type",
+    width: 20,
+    get: (r) => getDisplayValue(r?.DestinationType),
   },
-  { label: "Destination Type", width: 18, get: (r) => r.DestinationType },
-  { label: "From Type", width: 16, get: (r) => r.FromType },
-  { label: "To Type", width: 16, get: (r) => r.ToType },
-  { label: "Particulars", width: 30, get: (r) => r.Particuler },
-  { label: "Comment", width: 30, get: (r) => r.Comment },
-  { label: "Created Date", width: 14, get: (r) => formatDate(r.createdAt) },
-  { label: "Created By", width: 18, get: (r) => r.CreatedByName || "-" },
-  { label: "Updated Date", width: 14, get: (r) => formatDate(r.updatedAt) },
-  { label: "Updated By", width: 18, get: (r) => r.UpdatedByName || "-" },
+  { label: "From Type", width: 16, get: (r) => getDisplayValue(r?.FromType) },
+  { label: "To Type", width: 16, get: (r) => getDisplayValue(r?.ToType) },
+  {
+    label: "Previous Balance",
+    width: 18,
+    get: (r) => getDisplayValue(r?.PreviousBalance),
+  },
+  { label: "Qty", width: 12, get: (r) => getDisplayValue(r?.Qty) },
+  { label: "Price", width: 16, get: (r) => formatPrice(r?.Price) },
+  { label: "Balance", width: 14, get: (r) => getDisplayValue(r?.Balance) },
+  { label: "Issue By", width: 22, get: (r) => r?.IssueByName || "-" },
+  { label: "Gate Pass No", width: 18, get: (r) => getDisplayValue(r?.GetPassNo) },
+  {
+    label: "Date Of Receive",
+    width: 20,
+    get: (r) => formatDate(r?.DateOfRecive),
+  },
+  {
+    label: "Challan No",
+    width: 20,
+    get: (r) => getDisplayValue(r?.ReciptChallanNo),
+  },
+  { label: "Received By", width: 22, get: (r) => r?.ReceivedByName || "-" },
+  { label: "Particuler", width: 35, get: (r) => getDisplayValue(r?.Particuler) },
+  { label: "Comment", width: 35, get: (r) => getDisplayValue(r?.Comment) },
+  { label: "Created Date", width: 20, get: (r) => formatDate(r?.createdAt) },
+  {
+    label: "Created By",
+    width: 22,
+    get: (r) => r?.CreatedByName || r?.createdByName || "-",
+  },
+  { label: "Updated Date", width: 20, get: (r) => formatDate(r?.updatedAt) },
+  {
+    label: "Updated By",
+    width: 22,
+    get: (r) => r?.UpdatedByName || r?.updatedByName || "-",
+  },
 ];
-
 // Builds a sortable, hideable column from a small definition.
-const makeColumn = ({ id, title, size, render, skeleton = "w-24" }) => ({
+const makeColumn = ({
+  id,
+  title,
+  size,
+  render,
+  accessorFn,
+  skeleton = "w-24",
+  sortable = true,
+  hideable = true,
+}) => ({
   accessorKey: id,
   id,
+  ...(accessorFn ? { accessorFn } : {}),
   header: ({ column }) => (
-    <DataGridColumnHeader title={title} column={column} visibility />
+    <DataGridColumnHeader
+      title={title}
+      column={column}
+      visibility
+    />
   ),
   cell: ({ row }) => render(row.original),
   size,
-  enableSorting: true,
-  enableHiding: true,
+  enableSorting: sortable,
+  enableHiding: hideable,
   meta: {
     headerTitle: title,
     skeleton: <Skeleton className={`h-7 ${skeleton}`} />,
@@ -580,7 +663,23 @@ const IssueReceiptList = () => {
 
   const issueReceipts = useMemo(() => data?.data || [], [data]);
   const totalRecords = Number(data?.pagination?.total || 0);
+  // ===================================================
+  // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+  // ===================================================
 
+  const customFieldKeys = useMemo(() => {
+    const keys = new Set();
+
+    issueReceipts.forEach((location) => {
+      const customFields = parseCustomFields(location.customFields);
+
+      Object.keys(customFields).forEach((key) => {
+        keys.add(key);
+      });
+    });
+
+    return Array.from(keys);
+  }, [issueReceipts]);
   const currentPageIds = useMemo(
     () => issueReceipts.map((item) => String(item.id)),
     [issueReceipts],
@@ -1254,15 +1353,6 @@ const IssueReceiptList = () => {
         ),
       }),
       makeColumn({
-        id: "ItemGroupid",
-        title: "Item Group",
-        size: 200,
-        skeleton: "w-32",
-        render: (r) => (
-          <span className="font-medium">{r?.ItemGroupName || "-"}</span>
-        ),
-      }),
-      makeColumn({
         id: "ItemMasterid",
         title: "Item",
         size: 300,
@@ -1272,12 +1362,21 @@ const IssueReceiptList = () => {
         ),
       }),
       makeColumn({
+        id: "ItemGroupid",
+        title: "Item Group",
+        size: 200,
+        skeleton: "w-32",
+        render: (r) => (
+          <span>{r?.ItemGroupName || "-"}</span>
+        ),
+      }),
+      makeColumn({
         id: "ItemTypeid",
         title: "Item Type",
         size: 180,
         skeleton: "w-28",
         render: (r) => (
-          <span className="font-medium">{r?.ItemTypeName || "-"}</span>
+          <span>{r?.ItemTypeName || "-"}</span>
         ),
       }),
       makeColumn({
@@ -1286,7 +1385,11 @@ const IssueReceiptList = () => {
         size: 200,
         skeleton: "w-32",
         render: (r) => (
-          <span className="font-medium">{r?.TransactionTypeName || "-"}</span>
+          <span>
+            {r?.TransactionTypeName === "Receipt"
+              ? "Receipt (Inward)"
+              : "Issued (Internal Transfer)"}
+          </span>
         ),
       }),
       makeColumn({
@@ -1388,7 +1491,7 @@ const IssueReceiptList = () => {
         title: "Issue By",
         size: 180,
         render: (r) => (
-          <span className="font-medium">{r?.IssueByName || "-"}</span>
+          <span>{r?.IssueByName || "-"}</span>
         ),
       }),
       makeColumn({
@@ -1416,7 +1519,7 @@ const IssueReceiptList = () => {
         title: "Received By",
         size: 180,
         render: (r) => (
-          <span className="font-medium">{r?.ReceivedByName || "-"}</span>
+          <span>{r?.ReceivedByName || "-"}</span>
         ),
       }),
       makeColumn({
@@ -1440,6 +1543,40 @@ const IssueReceiptList = () => {
             {getDisplayValue(r?.Comment)}
           </span>
         ),
+      }),
+      // ======================================================
+      // DYNAMIC CUSTOM FIELDS COLUMNS
+      // ======================================================
+
+      ...customFieldKeys.map((key) => {
+        const title = formatCustomFieldLabel(key);
+
+        return makeColumn({
+          id: `customFields.${key}`,
+          title,
+          size: 180,
+          sortable: false,
+          skeleton: "w-32",
+
+          accessorFn: (row) => {
+            const customFields = parseCustomFields(row.customFields);
+            return customFields[key];
+          },
+
+          render: (r) => {
+            const customFields = parseCustomFields(r.customFields);
+            const value = formatCustomFieldValue(customFields[key]);
+
+            return (
+              <span
+                className="block max-w-[220px] truncate"
+                title={value}
+              >
+                {value}
+              </span>
+            );
+          },
+        });
       }),
       makeColumn({
         id: "createdAt",
@@ -1567,6 +1704,7 @@ const IssueReceiptList = () => {
       bulkLoading,
       toggleCurrentPageSelection,
       toggleRowSelection,
+      customFieldKeys,
       canView,
       canEdit,
       canDelete,

@@ -145,25 +145,89 @@ const getRows = (result) => {
   if (Array.isArray(result?.results)) return result.results;
   return [];
 };
+const getLocationStockKey = (stock) => {
+  const type = String(stock?.LocationType || "").toUpperCase();
 
+  // Prefer LocationId because different locations can have the same name.
+  const locationId = stock?.LocationId;
+
+  if (locationId !== null && locationId !== undefined && locationId !== "") {
+    return `${type}-${locationId}`;
+  }
+
+  const name =
+    type === "MACHINE" ? stock?.MachineName : stock?.LocationName;
+
+  return `${type}-${String(name || "").trim().toLowerCase()}`;
+};
+
+const getLocationStockQty = (row, location) => {
+  const stocks = (row?.manageQtyByLocation || []).filter(
+    (stock) => getLocationStockKey(stock) === location.key,
+  );
+
+  return stocks.reduce(
+    (total, stock) => total + (Number(stock.ManageQty) || 0),
+    0,
+  );
+};
 // One definition drives both the Excel export and the print report.
 const REPORT_COLUMNS = [
   { label: "ID", width: 14, get: (r) => r.id },
-  { label: "Group Name", width: 24, get: (r) => r.GroupName },
   { label: "Item Name", width: 32, get: (r) => r.ItemName },
+  { label: "Group Name", width: 24, get: (r) => r.GroupName },
   { label: "Unit Measure", width: 16, get: (r) => r.UnitMeasure },
   { label: "Balance", width: 12, get: (r) => r.Balance },
   { label: "Restock Level", width: 14, get: (r) => r.RestockLevel },
-  { label: "Added Date", width: 14, get: (r) => reportDate(r.AddedDate) },
-  {
-    label: "Last Update Date",
-    width: 16,
-    get: (r) => reportDate(r.LastUpdateDate),
-  },
-  { label: "Added By", width: 20, get: (r) => r.AddedBy },
-  { label: "Last Updated By", width: 20, get: (r) => r.LastUpdatedBy },
+  { label: "Created Date", width: 22, get: (r) => reportDate(r.AddedDate) },  
+  { label: "Created By", width: 20, get: (r) => r.AddedBy },
+  { label: "Updated Date",width: 22, get: (r) => reportDate(r.LastUpdateDate)},
+  { label: "Updated By", width: 20, get: (r) => r.LastUpdatedBy },
 ];
+const getDynamicReportColumns = (items = []) => {
+  const locations = new Map();
 
+  items.forEach((row) => {
+    (row?.manageQtyByLocation || []).forEach((stock) => {
+      const type = String(stock?.LocationType || "").toUpperCase();
+
+      if (type !== "LOCATION" && type !== "MACHINE") return;
+
+      const name =
+        type === "MACHINE"
+          ? stock?.MachineName
+          : stock?.LocationName;
+
+      if (!name) return;
+
+      const key = getLocationStockKey(stock);
+
+      if (!locations.has(key)) {
+        locations.set(key, {
+          key,
+          type,
+          name: String(name).trim(),
+        });
+      }
+    });
+  });
+
+  const dynamicColumns = Array.from(locations.values())
+    .sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === "LOCATION" ? -1 : 1;
+      }
+
+      return a.name.localeCompare(b.name);
+    })
+    .map((location) => ({
+      label: `${location.type === "LOCATION" ? "Warehouse" : "Machine"} - ${location.name}`,
+      width: 18,
+      get: (row) => getLocationStockQty(row, location),
+    }));
+
+  return [...REPORT_COLUMNS, ...dynamicColumns];
+};
 // Builds a sortable, hideable column from a small definition.
 const makeColumn = ({
   id,
@@ -425,6 +489,53 @@ const InventoryRegisterList = () => {
   });
 
   const registerRows = useMemo(() => data?.data || [], [data]);
+  // Dynamically identify all warehouse and machine locations in the loaded data.
+  const dynamicLocations = useMemo(() => {
+    const locations = new Map();
+
+    registerRows.forEach((row) => {
+      (row?.manageQtyByLocation || []).forEach((stock) => {
+        const type = String(stock?.LocationType || "").toUpperCase();
+
+        if (type !== "LOCATION" && type !== "MACHINE") return;
+
+        const name =
+          type === "MACHINE"
+            ? stock?.MachineName
+            : stock?.LocationName;
+
+        if (!name) return;
+
+        const key = getLocationStockKey(stock);
+
+        if (!locations.has(key)) {
+          locations.set(key, {
+            key,
+            type,
+            name: String(name).trim(),
+          });
+        }
+      });
+    });
+
+    return Array.from(locations.values()).sort((a, b) => {
+      if (a.type !== b.type) {
+        return a.type === "LOCATION" ? -1 : 1;
+      }
+
+      return a.name.localeCompare(b.name);
+    });
+  }, [registerRows]);
+
+  const warehouseLocations = useMemo(
+    () => dynamicLocations.filter((item) => item.type === "LOCATION"),
+    [dynamicLocations],
+  );
+
+  const machineLocations = useMemo(
+    () => dynamicLocations.filter((item) => item.type === "MACHINE"),
+    [dynamicLocations],
+  );
   const totalRecords = Number(data?.pagination?.total || registerRows.length);
 
   const currentPageIds = useMemo(
@@ -465,33 +576,46 @@ const InventoryRegisterList = () => {
       const items = await getReportRows();
 
       if (!items.length) {
-        showErrorToast("No register records to export", {
-          id: "inventory-register-export",
-        });
+        toast.dismiss("inventory-register-export");
+        showErrorToast("No register records to export");
         return;
       }
 
+      // Include dynamic Warehouse and Machine columns.
+      const reportColumns = getDynamicReportColumns(items);
+
       const rows = items.map((item) =>
         Object.fromEntries(
-          REPORT_COLUMNS.map((col) => [col.label, col.get(item) ?? ""]),
+          reportColumns.map((col) => [
+            col.label,
+            col.get(item) ?? "",
+          ]),
         ),
       );
 
       const worksheet = XLSX.utils.json_to_sheet(rows);
-      worksheet["!cols"] = REPORT_COLUMNS.map((col) => ({ wch: col.width }));
+
+      worksheet["!cols"] = reportColumns.map((col) => ({
+        wch: col.width,
+      }));
 
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, "Inventory Register");
+
+      XLSX.utils.book_append_sheet(
+        workbook,
+        worksheet,
+        "Inventory Register",
+      );
+
       XLSX.writeFile(workbook, "stock-register.xlsx");
 
-      showSuccessToast(`${items.length} register record(s) exported`, {
-        id: "inventory-register-export",
-      });
+      toast.dismiss("inventory-register-export");
+      showSuccessToast(`${items.length} register record(s) exported`);
     } catch (error) {
       console.error("Stock REGISTER EXPORT ERROR", error);
-      showErrorToast(error.message || "Excel export failed", {
-        id: "inventory-register-export",
-      });
+
+      toast.dismiss("inventory-register-export");
+      showErrorToast(error.message || "Excel export failed");
     }
   }, [getReportRows]);
 
@@ -510,7 +634,7 @@ const InventoryRegisterList = () => {
 
     try {
       const items = await getReportRows();
-
+      const reportColumns = getDynamicReportColumns(items);
       if (!items.length) {
         printWindow.close();
         showErrorToast("No register records to print");
@@ -530,14 +654,14 @@ const InventoryRegisterList = () => {
             })[char],
         );
 
-      const head = REPORT_COLUMNS.map(
+      const head = reportColumns.map(
         (col) => `<th>${escapeHtml(col.label)}</th>`,
       ).join("");
 
       const rows = items
         .map(
           (item) =>
-            `<tr>${REPORT_COLUMNS.map(
+            `<tr>${reportColumns.map(
               (col) => `<td>${escapeHtml(col.get(item) ?? "-")}</td>`,
             ).join("")}</tr>`,
         )
@@ -922,7 +1046,41 @@ const InventoryRegisterList = () => {
 
     return () => clearInterval(interval);
   }, [checkDbStatus]);
-
+  const makeColumn = ({
+    id,
+    title,
+    size,
+    render,
+    skeleton = "w-24",
+    hidden = false,
+    type,
+  }) => ({
+    accessorKey: id,
+    id,
+    header: ({ column }) => (
+      <div className="flex flex-col gap-1">
+        <DataGridColumnHeader title={title} column={column} visibility />
+        {type && (
+          <span
+            className={`w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold ${type === "Warehouse"
+              ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+              : "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+              }`}
+          >
+            {type}
+          </span>
+        )}
+      </div>
+    ),
+    cell: ({ row }) => render(row.original),
+    size,
+    enableSorting: true,
+    enableHiding: !hidden,
+    meta: {
+      headerTitle: title,
+      skeleton: <Skeleton className={`h-7 ${skeleton}`} />,
+    },
+  });
   const columns = useMemo(
     () => [
       {
@@ -965,21 +1123,12 @@ const InventoryRegisterList = () => {
       makeColumn({
         id: "id",
         title: "ID",
-        size: 120,        
+        size: 120,
         enableHiding: false,
         render: (r) => (
           <span>
             #{r?.id ? String(r.id).substring(0, 8) : "-"}
           </span>
-        ),
-      }),
-      makeColumn({
-        id: "GroupName",
-        title: "Group Name",
-        size: 200,
-        skeleton: "w-32",
-        render: (r) => (
-          <span className="font-medium">{getDisplayValue(r?.GroupName)}</span>
         ),
       }),
       makeColumn({
@@ -992,79 +1141,45 @@ const InventoryRegisterList = () => {
         ),
       }),
       makeColumn({
-        id: "LocationQty",
-        title: "Warehouse",
-        size: 230,
+        id: "GroupName",
+        title: "Group Name",
+        size: 200,
         skeleton: "w-32",
-        render: (r) => {
-          const locations = (r?.manageQtyByLocation || []).filter(
-            (stock) => stock.LocationType === "LOCATION",
-          );
-
-          return (
-            <div className="space-y-2">
-              {locations.length > 0 ? (
-                locations.map((stock, index) => (
-                  <div
-                    key={`${stock.LocationId}-${index}`}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span
-                      className="min-w-0 truncate font-medium"
-                      title={stock.LocationName || "-"}
-                    >
-                      {getDisplayValue(stock.LocationName)}
-                    </span>
-
-                    <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
-                      {Number(stock.ManageQty) || 0}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                "-"
-              )}
-            </div>
-          );
-        },
+        render: (r) => (
+          <span>{getDisplayValue(r?.GroupName)}</span>
+        ),
       }),
-      makeColumn({
-        id: "MachineQty",
-        title: "Machine",
-        size: 220,
-        skeleton: "w-32",
-        render: (r) => {
-          const machines = (r?.manageQtyByLocation || []).filter(
-            (stock) => stock.LocationType === "MACHINE",
-          );
+      // Dynamic Warehouse columns
+      ...warehouseLocations.map((location) =>
+        makeColumn({
+          id: `warehouse-${encodeURIComponent(location.key)}`,
+          title: location.name,
+          type: "Warehouse",
+          size: 150,
+          skeleton: "w-20",
+          render: (r) => (
+            <span className="font-medium">
+              {getLocationStockQty(r, location)}
+            </span>
+          ),
+        }),
+      ),
 
-          return (
-            <div className="space-y-2">
-              {machines.length > 0 ? (
-                machines.map((stock, index) => (
-                  <div
-                    key={`${stock.LocationId}-${index}`}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span
-                      className="min-w-0 truncate font-medium"
-                      title={stock.MachineName || "-"}
-                    >
-                      {getDisplayValue(stock.MachineName)}
-                    </span>
-
-                    <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
-                      {Number(stock.ManageQty) || 0}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                "-"
-              )}
-            </div>
-          );
-        },
-      }),
+      // Dynamic Machine columns
+      ...machineLocations.map((machine) =>
+        makeColumn({
+          id: `machine-${encodeURIComponent(machine.key)}`,
+          title: machine.name,
+          type: "Machine",
+          size: 150,
+          skeleton: "w-20",
+          render: (r) => (
+            <span className="font-medium">
+              {getLocationStockQty(r, machine)}
+            </span>
+          ),
+        }),
+      ),
       makeColumn({
         id: "UnitMeasure",
         title: "Unit Measure",
@@ -1095,20 +1210,13 @@ const InventoryRegisterList = () => {
       }),
       makeColumn({
         id: "AddedDate",
-        title: "Added Date",
+        title: "Create Date",
         size: 175,
         render: (r) => <span>{formatDate(r?.AddedDate)}</span>,
       }),
       makeColumn({
-        id: "LastUpdateDate",
-        title: "Last Update Date",
-        size: 185,
-        skeleton: "w-28",
-        render: (r) => <span>{formatDate(r?.LastUpdateDate)}</span>,
-      }),
-      makeColumn({
         id: "AddedBy",
-        title: "Added By",
+        title: "Create By",
         size: 180,
         skeleton: "w-28",
         render: (r) => (
@@ -1116,8 +1224,15 @@ const InventoryRegisterList = () => {
         ),
       }),
       makeColumn({
+        id: "LastUpdateDate",
+        title: "Updated Date",
+        size: 185,
+        skeleton: "w-28",
+        render: (r) => <span>{formatDate(r?.LastUpdateDate)}</span>,
+      }),
+      makeColumn({
         id: "LastUpdatedBy",
-        title: "Last Updated By",
+        title: "Updated By",
         size: 190,
         skeleton: "w-28",
         render: (r) => (
@@ -1134,6 +1249,8 @@ const InventoryRegisterList = () => {
       bulkLoading,
       toggleCurrentPageSelection,
       toggleRowSelection,
+      warehouseLocations,
+      machineLocations,
     ],
   );
 
@@ -1315,6 +1432,9 @@ const InventoryRegisterList = () => {
             setUpdatedFrom={setUpdatedFrom}
             updatedTo={updatedTo}
             setUpdatedTo={setUpdatedTo}
+            searchInput={searchInput}
+            setSearchInput={setSearchInput}
+            handleSearch={handleSearch}
           />
           <DataGridColumnVisibility
             table={table}

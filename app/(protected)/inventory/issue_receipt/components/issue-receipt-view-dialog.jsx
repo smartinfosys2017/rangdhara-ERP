@@ -474,9 +474,7 @@ export default function IssueReceiptViewDialog({
         }
       }}
     >
-      <DialogContent className="w-[95vw] max-w-[95vw] sm:w-[90vw] sm:max-w-[600px] md:max-w-[700px] lg:max-w-[900px] xl:max-w-[1000px] max-h-[95vh]">
-
-        {/* HEADER */}
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[886px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -494,10 +492,8 @@ export default function IssueReceiptViewDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* CONTENT */}
-
-        <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[70vh] overflow-hidden">
-          <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6">
             <div className="space-y-6 py-4">
 
               {/* MOVEMENT TYPE */}
@@ -768,8 +764,8 @@ export default function IssueReceiptViewDialog({
 
                 <div
                   className={`grid grid-cols-1 gap-4 ${isInternalTransfer
-                      ? "lg:grid-cols-2"
-                      : "sm:grid-cols-2"
+                    ? "lg:grid-cols-2"
+                    : "sm:grid-cols-2"
                     }`}
                 >
                   {/* SOURCE */}
@@ -890,8 +886,6 @@ export default function IssueReceiptViewDialog({
             </div>
           </DialogBody>
         </ScrollArea>
-
-        {/* FOOTER */}
 
         <DialogFooter>
           <Button

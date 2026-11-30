@@ -127,6 +127,52 @@ const formatDate = (value) => {
         ? "-"
         : date.toLocaleDateString();
 };
+const parseCustomFields = (value) => {
+    if (!value) return {};
+
+    if (typeof value === "string") {
+        try {
+            const parsed = JSON.parse(value);
+
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        } catch {
+            return {};
+        }
+    }
+
+    return typeof value === "object" && !Array.isArray(value)
+        ? value
+        : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+    return String(key)
+        .replace(/([A-Z])/g, " $1")
+        .replace(/[_-]/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (typeof value === "boolean") {
+        return value ? "Yes" : "No";
+    }
+
+    if (Array.isArray(value)) {
+        return value.join(", ");
+    }
+
+    if (typeof value === "object") {
+        return JSON.stringify(value);
+    }
+
+    return String(value);
+};
 const ItemGroupList = () => {
     const queryClient = useQueryClient();
     const { data: session } = useSession();
@@ -146,7 +192,7 @@ const ItemGroupList = () => {
         pageIndex: 0,
         pageSize: 10,
     });
-    const [sorting, setSorting] = useState([{ id: "createdAt", desc: true }]);
+    const [sorting, setSorting] = useState([{ id: "groupName", asc: true }]);
 
     // Search and filters
     const [searchInput, setSearchInput] = useState("");
@@ -359,7 +405,23 @@ const ItemGroupList = () => {
 
     const itemGroups = data?.data || [];
     const totalRecords = Number(data?.pagination?.total || 0);
+    // ===================================================
+    // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+    // ===================================================
 
+    const customFieldKeys = useMemo(() => {
+        const keys = new Set();
+
+        itemGroups.forEach((location) => {
+            const customFields = parseCustomFields(location.customFields);
+
+            Object.keys(customFields).forEach((key) => {
+                keys.add(key);
+            });
+        });
+
+        return Array.from(keys);
+    }, [itemGroups]);
     const currentPageIds = useMemo(
         () => itemGroups.map((item) => String(item.id)),
         [itemGroups],
@@ -415,6 +477,7 @@ const ItemGroupList = () => {
         const rows = items.map((item) => ({
             ID: item.id,
             "Group Name": item.groupName || "",
+            "Parent Category": item.parentName || "-",
             Description: item.description || "",
             Status: item.status ? "Active" : "Inactive",
             Default: item.isDefault ? "Yes" : "No",
@@ -425,9 +488,11 @@ const ItemGroupList = () => {
         }));
 
         const worksheet = XLSX.utils.json_to_sheet(rows);
+
         worksheet["!cols"] = [
             { wch: 15 },
             { wch: 30 },
+            { wch: 25 },
             { wch: 45 },
             { wch: 14 },
             { wch: 12 },
@@ -439,6 +504,7 @@ const ItemGroupList = () => {
 
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, "Item Groups");
+
         return workbook;
     }, []);
 
@@ -531,18 +597,19 @@ const ItemGroupList = () => {
             const rows = items
                 .map(
                     (item) => `
-            <tr>
-              <td>${escapeHtml(item.id)}</td>
-              <td>${escapeHtml(item.groupName)}</td>
-              <td>${escapeHtml(item.description || "-")}</td>
-              <td>${item.status ? "Active" : "Inactive"}</td>
-              <td>${item.isDefault ? "Yes" : "No"}</td>
-              <td>${escapeHtml(formatDate(item.createdAt))}</td>
-              <td>${escapeHtml(item.createdByName || "-")}</td>
-              <td>${escapeHtml(formatDate(item.updatedAt))}</td>              
-              <td>${escapeHtml(item.updatedByName || "-")}</td>
-            </tr>
-          `,
+                        <tr>
+                        <td>${escapeHtml(item.id)}</td>
+                        <td>${escapeHtml(item.groupName)}</td>
+                        <td>${escapeHtml(item.parentName || "-")}</td>
+                        <td>${escapeHtml(item.description || "-")}</td>
+                        <td>${item.status ? "Active" : "Inactive"}</td>
+                        <td>${item.isDefault ? "Yes" : "No"}</td>
+                        <td>${escapeHtml(formatDate(item.createdAt))}</td>
+                        <td>${escapeHtml(item.createdByName || "-")}</td>
+                        <td>${escapeHtml(formatDate(item.updatedAt))}</td>
+                        <td>${escapeHtml(item.updatedByName || "-")}</td>
+                        </tr>
+                    `,
                 )
                 .join("");
 
@@ -604,6 +671,7 @@ const ItemGroupList = () => {
                 <tr>
                   <th>ID</th>
                   <th>Group Name</th>
+                  <th>Parent Category</th>
                   <th>Description</th>
                   <th>Status</th>
                   <th>Default</th>
@@ -1487,6 +1555,17 @@ const ItemGroupList = () => {
                 size: 220,
             },
             {
+                accessorKey: "parentName",
+                id: "parentName",
+                header: ({ column }) => (
+                    <DataGridColumnHeader title="Parent Category" column={column} visibility />
+                ),
+                cell: ({ row }) => (
+                    <span className="font-medium">{row.original.parentName}</span>
+                ),
+                size: 220,
+            },
+            {
                 accessorKey: "description",
                 id: "description",
                 header: ({ column }) => (
@@ -1529,6 +1608,44 @@ const ItemGroupList = () => {
                 cell: ({ row }) => <span>{row.original.isDefault ? "Yes" : "No"}</span>,
                 size: 100,
             },
+            // ===================================================
+            // DYNAMIC CUSTOM FIELDS COLUMNS
+            // ===================================================
+            ...customFieldKeys.map((key) => ({
+                id: `customFields.${key}`,
+
+                accessorFn: (row) => {
+                    const customFields = parseCustomFields(row.customFields);
+                    return customFields[key];
+                },
+
+                header: ({ column }) => (
+                    <DataGridColumnHeader
+                        title={formatCustomFieldLabel(key)}
+                        column={column}
+                        visibility
+                    />
+                ),
+                meta: {
+                    headerTitle: formatCustomFieldLabel(key),
+                },
+                cell: ({ row }) => {
+                    const customFields = parseCustomFields(
+                        row.original.customFields
+                    );
+
+                    return (
+                        <span
+                            className="block max-w-[220px] truncate"
+                            title={formatCustomFieldValue(customFields[key])}
+                        >
+                            {formatCustomFieldValue(customFields[key])}
+                        </span>
+                    );
+                },
+                size: 180,
+                enableSorting: false,
+            })),
             {
                 accessorKey: "createdAt",
                 id: "createdAt",
@@ -1680,6 +1797,7 @@ const ItemGroupList = () => {
             bulkLoading,
             toggleCurrentPageSelection,
             toggleRowSelection,
+            customFieldKeys,
             canView,
             canEdit,
             canManage,

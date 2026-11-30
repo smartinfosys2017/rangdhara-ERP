@@ -6,90 +6,38 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Card,
   CardContent,
-  CardHeader,
 } from "@/components/ui/card";
-
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api";
+import { MultiSelect } from "@/components/ui/multi-select";
 
 import CustomFieldInput from "./custom-field-input";
-import { MultiSelect } from "@/components/ui/multi-select";
-const EMPTY_FIELDS = [];
 
-/*
-|--------------------------------------------------------------------------
-| Helpers
-|--------------------------------------------------------------------------
-*/
+const EMPTY_FIELDS = [];
+const ALLOWED_MODULES = ["brand_manufacturer", "item_group", "location", "issue_receipt", "unit", "item_master", "item_rate", "machine-master", "transaction_type", "product_type"];
 
 const normalizeFieldType = (type) =>
-  String(type || "")
-    .toLowerCase()
-    .trim()
-    .replace(/-/g, "_");
+  String(type || "").toLowerCase().trim().replace(/-/g, "_");
+
 const isRequiredField = (field) =>
   field?.required === true ||
   field?.required === 1 ||
   field?.required === "1" ||
   field?.required === "true";
 
-const isEmptyCustomFieldValue = (value, type) => {
-  const normalizedType = normalizeFieldType(type);
+const parseSavedValues = (values) => {
+  if (!values) return {};
 
-  if (normalizedType === "checkbox") {
-    return !Array.isArray(value) || value.length === 0;
+  if (typeof values === "object" && !Array.isArray(values)) {
+    return values;
   }
 
-  if (Array.isArray(value)) {
-    return value.length === 0;
-  }
-
-  return value === null || value === undefined || String(value).trim() === "";
-};
-
-/**
- * Returns the labels of required fields that are empty.
- * Use this function in the parent form before saving.
- */
-export const validateRequiredCustomFields = (fields = [], values = {}) => {
-  const savedValues = parseSavedValues(values);
-
-  return fields
-    .filter(
-      (field) =>
-        field?.slug &&
-        isRequiredField(field) &&
-        Object.prototype.hasOwnProperty.call(savedValues, field.slug),
-    )
-    .filter((field) =>
-      isEmptyCustomFieldValue(
-        savedValues[field.slug],
-        field.type,
-      ),
-    )
-    .map((field) => field.label || field.name || field.slug);
-};
-const parseSavedValues = (savedValues) => {
-  if (!savedValues) return {};
-
-  if (
-    typeof savedValues === "object" &&
-    !Array.isArray(savedValues)
-  ) {
-    return savedValues;
-  }
-
-  if (typeof savedValues === "string") {
+  if (typeof values === "string") {
     try {
-      const parsed = JSON.parse(savedValues);
-
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        !Array.isArray(parsed)
-      ) {
-        return parsed;
-      }
+      const parsed = JSON.parse(values);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
     } catch (error) {
       console.error("CUSTOM FIELD JSON PARSE ERROR:", error);
     }
@@ -104,20 +52,13 @@ const getDefaultValue = (field) => {
   const type = normalizeFieldType(field.type);
   const defaultValue = field.defaultValue;
 
-  if (
-    ["multi_file", "multi_image", "multi_attachment"].includes(type)
-  ) {
-    return [];
-  }
-
-  if (type === "multiselect") {
+  if (["multi_file", "multi_image", "multi_attachment", "multiselect", "checkbox"].includes(type)) {
     if (!defaultValue) return [];
 
     if (Array.isArray(defaultValue)) return defaultValue;
 
     try {
       const parsed = JSON.parse(defaultValue);
-
       if (Array.isArray(parsed)) return parsed;
     } catch {
       return String(defaultValue)
@@ -129,93 +70,30 @@ const getDefaultValue = (field) => {
     return [];
   }
 
-  if (["file", "image"].includes(type)) {
-    return defaultValue ?? "";
-  }
-
-  if (type === "checkbox") {
-    if (!defaultValue) return [];
-
-    if (Array.isArray(defaultValue)) {
-      return defaultValue.map(String);
-    }
-
-    try {
-      const parsed = JSON.parse(defaultValue);
-
-      if (Array.isArray(parsed)) {
-        return parsed.map(String);
-      }
-    } catch {
-      return String(defaultValue)
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
-    }
-
-    return [];
-  }
-
-  if (type === "colorpicker") {
-    return defaultValue || "#000000";
-  }
+  if (type === "colorpicker") return defaultValue || "#000000";
 
   return defaultValue ?? "";
 };
 
-/*
-|--------------------------------------------------------------------------
-| Normalize Saved Value According To Field Type
-|--------------------------------------------------------------------------
-*/
-
 const normalizeSavedValue = (field, value) => {
   const type = normalizeFieldType(field.type);
 
-  // Checkbox options support multiple selections
-  if (type === "checkbox") {
-    if (Array.isArray(value)) {
-      return value.map(String);
-    }
+  if (["checkbox", "multi_file", "multi_image", "multi_attachment", "multiselect"].includes(type)) {
+    if (Array.isArray(value)) return value;
 
     if (typeof value === "string") {
       if (!value.trim()) return [];
 
       try {
         const parsed = JSON.parse(value);
-
-        if (Array.isArray(parsed)) {
-          return parsed.map(String);
-        }
-      } catch {
-        // Support comma-separated saved values
-      }
-
-      return value.split(",").map((item) => item.trim()).filter(Boolean);
-    }
-
-    return [];
-  }
-
-  if (
-    ["multi_file", "multi_image", "multi_attachment", "multiselect"].includes(
-      type,
-    )
-  ) {
-    if (Array.isArray(value)) return value;
-
-    if (typeof value === "string") {
-      try {
-        const parsed = JSON.parse(value);
-
         if (Array.isArray(parsed)) return parsed;
       } catch {
-        if (!value.trim()) return [];
-
-        return type === "multiselect"
-          ? value.split(",").map((item) => item.trim()).filter(Boolean)
-          : [value];
+        // Support comma-separated values.
       }
+
+      return type === "checkbox" || type === "multiselect"
+        ? value.split(",").map((item) => item.trim()).filter(Boolean)
+        : [value];
     }
 
     return [];
@@ -224,11 +102,37 @@ const normalizeSavedValue = (field, value) => {
   return value ?? "";
 };
 
-/*
-|--------------------------------------------------------------------------
-| Bootstrap Column
-|--------------------------------------------------------------------------
-*/
+const isEmptyCustomFieldValue = (value, type) => {
+  const normalizedType = normalizeFieldType(type);
+
+  if (["checkbox", "multiselect", "multi_file", "multi_image", "multi_attachment"].includes(normalizedType)) {
+    return !Array.isArray(value) || value.length === 0;
+  }
+
+  if (Array.isArray(value)) return value.length === 0;
+
+  return value === null || value === undefined || String(value).trim() === "";
+};
+
+/**
+ * Validates required custom fields.
+ * Only selected fields are checked.
+ */
+export const validateRequiredCustomFields = (fields = [], values = {}) => {
+  const savedValues = parseSavedValues(values);
+
+  return fields
+    .filter(
+      (field) =>
+        field?.slug &&
+        isRequiredField(field) &&
+        Object.prototype.hasOwnProperty.call(savedValues, field.slug),
+    )
+    .filter((field) =>
+      isEmptyCustomFieldValue(savedValues[field.slug], field.type),
+    )
+    .map((field) => field.label || field.name || field.slug);
+};
 
 const getColumnClass = (bsColumn) => {
   const value = String(bsColumn || "12").trim();
@@ -238,13 +142,8 @@ const getColumnClass = (bsColumn) => {
   return `col-md-${column >= 1 && column <= 12 ? column : 12}`;
 };
 
-/*
-|--------------------------------------------------------------------------
-| Component
-|--------------------------------------------------------------------------
-*/
-
-export default function TransactionCustomFields({
+export default function LocationCustomFields({
+  moduleKey,
   fields: providedFields = EMPTY_FIELDS,
   values = {},
   onChange,
@@ -252,18 +151,11 @@ export default function TransactionCustomFields({
   disabled = false,
 }) {
   const [fields, setFields] = useState([]);
+  const [globalSelectedFields, setGlobalSelectedFields] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [savingSelection, setSavingSelection] = useState(false);
 
-  /*
-  |--------------------------------------------------------------------------
-  | Normalize Parent Values
-  |--------------------------------------------------------------------------
-  |
-  | Supports both:
-  | 1. JavaScript object
-  | 2. JSON string from database
-  |
-  */
+  const normalizedModuleKey = String(moduleKey || "").trim().toLowerCase();
 
   const normalizedValues = useMemo(
     () => parseSavedValues(values),
@@ -271,24 +163,27 @@ export default function TransactionCustomFields({
   );
 
   /*
-  |--------------------------------------------------------------------------
-  | Load Custom Field Definitions
-  |--------------------------------------------------------------------------
-  */
-
+   * Load field definitions and module-specific global selection.
+   */
   useEffect(() => {
     let mounted = true;
 
-    const loadCustomFields = async () => {
+    const loadData = async () => {
+      if (!ALLOWED_MODULES.includes(normalizedModuleKey)) {
+        console.error("Invalid custom field moduleKey:", normalizedModuleKey);
+        setFields([]);
+        setGlobalSelectedFields([]);
+        setLoading(false);
+        onFieldsLoaded?.([]);
+        return;
+      }
+
       try {
         setLoading(true);
 
         let customFieldList = [];
 
-        if (
-          Array.isArray(providedFields) &&
-          providedFields.length > 0
-        ) {
+        if (Array.isArray(providedFields) && providedFields.length > 0) {
           customFieldList = providedFields;
         } else {
           const response = await apiFetch(
@@ -299,69 +194,73 @@ export default function TransactionCustomFields({
           const result = await response.json();
 
           if (!response.ok || !result?.success) {
-            throw new Error(
-              result?.message || "Failed to load custom fields.",
-            );
+            throw new Error(result?.message || "Failed to load custom fields.");
           }
 
-          customFieldList = Array.isArray(result.data)
-            ? result.data
-            : [];
+          customFieldList = Array.isArray(result.data) ? result.data : [];
+        }
+
+        const selectionResponse = await apiFetch(
+          `/api/custom_fields/module-selection?moduleKey=${encodeURIComponent(normalizedModuleKey)}`,
+          { method: "GET" },
+        );
+
+        const selectionResult = await selectionResponse.json();
+
+        if (!selectionResponse.ok || !selectionResult?.success) {
+          throw new Error(
+            selectionResult?.message || "Failed to load selected custom fields.",
+          );
         }
 
         if (!mounted) return;
 
         setFields(customFieldList);
+        setGlobalSelectedFields(
+          Array.isArray(selectionResult.data) ? selectionResult.data : [],
+        );
+
         onFieldsLoaded?.(customFieldList);
       } catch (error) {
         console.error("CUSTOM FIELD LOAD ERROR:", error);
 
         if (mounted) {
           setFields([]);
+          setGlobalSelectedFields([]);
           onFieldsLoaded?.([]);
         }
       } finally {
-        if (mounted) {
-          setLoading(false);
-        }
+        if (mounted) setLoading(false);
       }
     };
 
-    loadCustomFields();
+    loadData();
 
     return () => {
       mounted = false;
     };
-  }, [providedFields]);
+  }, [normalizedModuleKey, providedFields]);
 
   /*
-  |--------------------------------------------------------------------------
-  | Automatically Select Saved Fields
-  |--------------------------------------------------------------------------
-  |
-  | Example saved object:
-  |
-  | {
-  |   shape: "square",
-  |   inpoutin: "UyTrdt123",
-  |   gratcolor: "black"
-  | }
-  |
-  | These three fields will automatically be selected.
-  |
-  */
-
+   * Preselect:
+   * 1. Globally selected fields for this module.
+   * 2. Fields already saved on this particular record.
+   *
+   * Existing record fields are retained even if they are no longer
+   * globally selected.
+   */
   const selectedFieldSlugs = useMemo(() => {
-    return Object.keys(normalizedValues).filter((slug) =>
-      fields.some((field) => field.slug === slug)
+    return [...new Set(globalSelectedFields)].filter((slug) =>
+      fields.some((field) => field.slug === slug),
     );
-  }, [normalizedValues, fields]);
+  }, [globalSelectedFields, fields]);
+
   const fieldOptions = useMemo(
     () =>
       fields
         .filter((field) => field?.slug)
         .map((field) => ({
-          label: `${field.name} (${field.type})${isRequiredField(field) ? " *" : ""}`,
+          label: `${field.name || field.label || field.slug} (${field.type})${isRequiredField(field) ? " *" : ""}`,
           value: field.slug,
           disabled: Boolean(field.disabled),
         })),
@@ -369,10 +268,27 @@ export default function TransactionCustomFields({
   );
 
   /*
-  |--------------------------------------------------------------------------
-  | Update Individual Field Value
-  |--------------------------------------------------------------------------
-  */
+   * Add default values for globally selected fields.
+   * Never overwrite values already entered or saved.
+   */
+  useEffect(() => {
+    if (loading || !fields.length || !globalSelectedFields.length) return;
+
+    const updatedValues = { ...normalizedValues };
+    let changed = false;
+
+    globalSelectedFields.forEach((slug) => {
+      if (Object.prototype.hasOwnProperty.call(updatedValues, slug)) return;
+
+      const field = fields.find((item) => item.slug === slug);
+      if (!field) return;
+
+      updatedValues[slug] = getDefaultValue(field);
+      changed = true;
+    });
+
+    if (changed) onChange?.(updatedValues);
+  }, [loading, fields, globalSelectedFields, normalizedValues, onChange]);
 
   const handleValueChange = (slug, newValue) => {
     onChange?.({
@@ -382,21 +298,69 @@ export default function TransactionCustomFields({
   };
 
   /*
-  |--------------------------------------------------------------------------
-  | Loading
-  |--------------------------------------------------------------------------
-  */
+   * Update global selection for this module.
+   * This does not delete values already saved on individual records.
+   */
+  const handleSelectionChange = async (selectedSlugs) => {
+    if (disabled || savingSelection) return;
+
+    const nextGlobalSelection = [...new Set(selectedSlugs || [])];
+
+    try {
+      setSavingSelection(true);
+
+      const response = await apiFetch(
+        "/api/custom_fields/module-selection",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            moduleKey: normalizedModuleKey,
+            selectedFields: nextGlobalSelection,
+          }),
+        },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result?.success) {
+        throw new Error(
+          result?.message || "Failed to save custom field selection.",
+        );
+      }
+
+      // Use the saved selection returned by the API.
+      setGlobalSelectedFields(
+        Array.isArray(result.data) ? result.data : nextGlobalSelection,
+      );
+
+      // Add default values only for newly selected fields.
+      const updatedValues = { ...normalizedValues };
+
+      nextGlobalSelection.forEach((slug) => {
+        if (Object.prototype.hasOwnProperty.call(updatedValues, slug)) return;
+
+        const field = fields.find((item) => item.slug === slug);
+
+        if (field) {
+          updatedValues[slug] = getDefaultValue(field);
+        }
+      });
+
+      onChange?.(updatedValues);
+    } catch (error) {
+      console.error("CUSTOM FIELD SELECTION SAVE ERROR:", error);
+    } finally {
+      setSavingSelection(false);
+    }
+  };
 
   if (loading) {
     return (
       <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-48" />
-        </CardHeader>
-
-        <CardContent className="grid gap-5 md:grid-cols-2">
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
+        <CardContent className="grid gap-5 pt-5 md:grid-cols-2">
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
           <Skeleton className="h-20" />
           <Skeleton className="h-20" />
         </CardContent>
@@ -404,116 +368,55 @@ export default function TransactionCustomFields({
     );
   }
 
-  /*
-  |--------------------------------------------------------------------------
-  | No Fields
-  |--------------------------------------------------------------------------
-  */
-
-  if (!fields.length) {
-    return null;
-  }
-
-  /*
-  |--------------------------------------------------------------------------
-  | Render
-  |--------------------------------------------------------------------------
-  */
+  if (!fields.length) return null;
 
   return (
     <Card>
       <CardContent className="space-y-5 pt-5">
-
-        {/* Field Selection MultiSelect */}
-
         <div className="space-y-2">
           <MultiSelect
             options={fieldOptions}
             value={selectedFieldSlugs}
-            onValueChange={(selectedSlugs) => {
-              if (disabled) return;
-
-              const updatedValues = { ...normalizedValues };
-
-              // Remove deselected fields.
-              Object.keys(updatedValues).forEach((slug) => {
-                if (!selectedSlugs.includes(slug)) {
-                  delete updatedValues[slug];
-                }
-              });
-
-              // Add newly selected fields with their default values.
-              selectedSlugs.forEach((slug) => {
-                if (
-                  !Object.prototype.hasOwnProperty.call(
-                    updatedValues,
-                    slug,
-                  )
-                ) {
-                  const field = fields.find(
-                    (item) => item.slug === slug,
-                  );
-
-                  if (field) {
-                    updatedValues[slug] = getDefaultValue(field);
-                  }
-                }
-              });
-
-              onChange?.(updatedValues);
-            }}
+            onValueChange={handleSelectionChange}
             placeholder="Select Custom Fields"
             searchPlaceholder="Search Custom Fields..."
-            disabled={disabled || fields.length === 0}
+            disabled={disabled || savingSelection}
           />
 
           <p className="text-xs text-muted-foreground">
             {selectedFieldSlugs.length} custom field(s) selected
+            {savingSelection ? " — Saving..." : ""}
           </p>
         </div>
-
-        {/* Selected Custom Fields */}
 
         <div className="row g-3">
           {fields
             .filter(
               (field) =>
-                field?.slug &&
-                selectedFieldSlugs.includes(field.slug),
+                field?.slug && selectedFieldSlugs.includes(field.slug),
             )
-            .map((field) => {
-              const savedValue = Object.prototype.hasOwnProperty.call(
-                normalizedValues,
-                field.slug,
-              )
-                ? normalizeSavedValue(
-                  field,
-                  normalizedValues[field.slug],
-                )
-                : getDefaultValue(field);
-
-              return (
-                <div
-                  key={field.id}
-                  className={getColumnClass(field.bsColumn)}
-                >
-                  <CustomFieldInput
-                    field={field}
-                    value={savedValue}
-                    onChange={(newValue) =>
-                      handleValueChange(
-                        field.slug,
-                        newValue,
-                      )
-                    }
-                    disabled={
-                      disabled ||
-                      field.disabled
-                    }
-                  />
-                </div>
-              );
-            })}
+            .map((field) => (
+              <div
+                key={field.id}
+                className={getColumnClass(field.bsColumn)}
+              >
+                <CustomFieldInput
+                  field={field}
+                  value={
+                    Object.prototype.hasOwnProperty.call(
+                      normalizedValues,
+                      field.slug,
+                    )
+                      ? normalizeSavedValue(field, normalizedValues[field.slug])
+                      : getDefaultValue(field)
+                  }
+                  onChange={(newValue) =>
+                    handleValueChange(field.slug, newValue)
+                  }
+                  disabled={disabled || field.disabled}
+                />
+              </div>
+            ))}
         </div>
       </CardContent>
     </Card>

@@ -109,164 +109,158 @@ export default function TransactionTypeViewDialog({
     Object.keys(customFields).length > 0;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          closeDialog?.();
-        }
-      }}
-    >
-      <DialogContent>
-        <div className="flex flex-col h-full max-h-[90vh] overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>
-              Transaction Type Details
-            </DialogTitle>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) { closeDialog?.(); } }}  >
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
-            <DialogDescription>
-              View complete transaction type information.
-            </DialogDescription>
-          </DialogHeader>
-          <ScrollArea className="grow min-h-0 flex flex-col h-full max-h-[90vh] overflow-hidden">
-            <DialogBody className="space-y-6 pt-0 px-0 min-h-0">
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <Layers className="h-4 w-4" />
-                  Transaction Type
-                </div>
+        <DialogHeader>
+          <DialogTitle>
+            Transaction Type Details
+          </DialogTitle>
 
-                <p className="text-sm">{TransactionType.TransactionType || "-"}</p>
+          <DialogDescription>
+            View complete transaction type information.
+          </DialogDescription>
+        </DialogHeader>
+        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+          <DialogBody className="space-y-6 ">
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <Layers className="h-4 w-4" />
+                Transaction Type
               </div>
 
-              <div className="rounded-lg border p-4">
-                <div className="mb-2 flex items-center gap-2 font-semibold">
-                  <FileText className="h-4 w-4" />
-                  Description
-                </div>
+              <p className="text-sm">{TransactionType.TransactionType || "-"}</p>
+            </div>
 
-                <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                  {TransactionType.Description || "-"}
-                </p>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <FileText className="h-4 w-4" />
+                Description
               </div>
+
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                {TransactionType.Description || "-"}
+              </p>
+            </div>
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                {TransactionType.EffectOnTransaction === "addition" ? (
+                  <PlusCircle className="h-4 w-4 text-green-600" />
+                ) : (
+                  <MinusCircle className="h-4 w-4 text-red-600" />
+                )}
+                Effect On Transaction
+              </div>
+
+              <p className="text-sm capitalize">
+                {TransactionType.EffectOnTransaction || "-"}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* STATUS */}
+
               <div className="rounded-lg border p-4">
                 <div className="mb-2 flex items-center gap-2 font-semibold">
-                  {TransactionType.EffectOnTransaction === "addition" ? (
-                    <PlusCircle className="h-4 w-4 text-green-600" />
+                  {TransactionType.status ? (
+                    <CheckCircle className="h-4 w-4 text-green-600" />
                   ) : (
-                    <MinusCircle className="h-4 w-4 text-red-600" />
+                    <XCircle className="h-4 w-4 text-red-600" />
                   )}
-                  Effect On Transaction
+                  Status
                 </div>
 
-                <p className="text-sm capitalize">
-                  {TransactionType.EffectOnTransaction || "-"}
+                <p className="text-sm">
+                  {TransactionType.status ? "Active" : "Inactive"}
                 </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* STATUS */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    {TransactionType.status ? (
-                      <CheckCircle className="h-4 w-4 text-green-600" />
-                    ) : (
-                      <XCircle className="h-4 w-4 text-red-600" />
-                    )}
-                    Status
-                  </div>
-
-                  <p className="text-sm">
-                    {TransactionType.status ? "Active" : "Inactive"}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <CheckCircle className="h-4 w-4" />
-                    Default Transaction
-                  </div>
-
-                  <p className="text-sm">
-                    {TransactionType.isDefault ? "Yes" : "No"}
-                  </p>
-                </div>
-              </div>
-
-              {hasCustomFields && (
-                <div className="rounded-lg border">
-                  <div className="flex items-center gap-2 border-b p-4 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
-                    {Object.entries(customFields).map(([key, value]) => (
-                      <div key={key} className="rounded-lg border bg-muted/30 p-4">
-                        <div className="mb-2 text-sm font-medium">{key}</div>
-
-                        <div className="break-words text-sm text-muted-foreground">
-                          {formatCustomFieldValue(value)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!hasCustomFields && (
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Settings2 className="h-4 w-4" />
-                    Custom Fields
-                  </div>
-
-                  <p className="text-sm text-muted-foreground">
-                    No custom fields available.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* CREATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Created Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(TransactionType.createdAt)}</p>
-                </div>
-
-                {/* UPDATED */}
-
-                <div className="rounded-lg border p-4">
-                  <div className="mb-2 flex items-center gap-2 font-semibold">
-                    <Calendar className="h-4 w-4" />
-                    Updated Date
-                  </div>
-
-                  <p className="text-sm">{formatDate(TransactionType.updatedAt)}</p>
-                </div>
               </div>
 
               <div className="rounded-lg border p-4">
-                <div className="mb-2 font-semibold">ID</div>
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <CheckCircle className="h-4 w-4" />
+                  Default Transaction
+                </div>
 
-                <p className="break-all text-sm text-muted-foreground">
-                  {TransactionType.id || "-"}
+                <p className="text-sm">
+                  {TransactionType.isDefault ? "Yes" : "No"}
                 </p>
               </div>
-            </DialogBody>
-          </ScrollArea>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={closeDialog}>
-              Close
-            </Button>
-          </DialogFooter>
-        </div>
+            </div>
+
+            {hasCustomFields && (
+              <div className="rounded-lg border">
+                <div className="flex items-center gap-2 border-b p-4 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                  {Object.entries(customFields).map(([key, value]) => (
+                    <div key={key} className="rounded-lg border bg-muted/30 p-4">
+                      <div className="mb-2 text-sm font-medium">{key}</div>
+
+                      <div className="break-words text-sm text-muted-foreground">
+                        {formatCustomFieldValue(value)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!hasCustomFields && (
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                  No custom fields available.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* CREATED */}
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Created Date
+                </div>
+
+                <p className="text-sm">{formatDate(TransactionType.createdAt)}</p>
+              </div>
+
+              {/* UPDATED */}
+
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Calendar className="h-4 w-4" />
+                  Updated Date
+                </div>
+
+                <p className="text-sm">{formatDate(TransactionType.updatedAt)}</p>
+              </div>
+            </div>
+
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 font-semibold">ID</div>
+
+              <p className="break-all text-sm text-muted-foreground">
+                {TransactionType.id || "-"}
+              </p>
+            </div>
+          </DialogBody>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={closeDialog}>
+            Close
+          </Button>
+        </DialogFooter>
+
       </DialogContent>
     </Dialog>
   );

@@ -191,7 +191,52 @@ const createBrandManufacturerNotification = async ({
         return null;
     }
 };
+const parseCustomFields = (value) => {
+    if (!value) return {};
 
+    if (typeof value === "string") {
+        try {
+            const parsed = JSON.parse(value);
+
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        } catch {
+            return {};
+        }
+    }
+
+    return typeof value === "object" && !Array.isArray(value)
+        ? value
+        : {};
+};
+
+const formatCustomFieldLabel = (key) => {
+    return String(key)
+        .replace(/([A-Z])/g, " $1")
+        .replace(/[_-]/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const formatCustomFieldValue = (value) => {
+    if (value === null || value === undefined || value === "") {
+        return "-";
+    }
+
+    if (typeof value === "boolean") {
+        return value ? "Yes" : "No";
+    }
+
+    if (Array.isArray(value)) {
+        return value.join(", ");
+    }
+
+    if (typeof value === "object") {
+        return JSON.stringify(value);
+    }
+
+    return String(value);
+};
 const BrandManufacturerList = () => {
     const queryClient = useQueryClient();
     const { data: session } = useSession();
@@ -229,8 +274,8 @@ const BrandManufacturerList = () => {
 
     const [sorting, setSorting] = useState([
         {
-            id: "createdAt",
-            desc: true,
+            id: "brandName",
+            asc: true,
         },
     ]);
 
@@ -495,7 +540,23 @@ const BrandManufacturerList = () => {
     const totalRecords = Number(
         data?.pagination?.total || 0,
     );
+    // ===================================================
+    // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+    // ===================================================
 
+    const customFieldKeys = useMemo(() => {
+        const keys = new Set();
+
+        BrandManufacturers.forEach((location) => {
+            const customFields = parseCustomFields(location.customFields);
+
+            Object.keys(customFields).forEach((key) => {
+                keys.add(key);
+            });
+        });
+
+        return Array.from(keys);
+    }, [BrandManufacturers]);
     const currentPageIds = useMemo(
         () =>
             BrandManufacturers.map((item) =>
@@ -1882,7 +1943,44 @@ const BrandManufacturerList = () => {
 
                 size: 110,
             },
+            // ===================================================
+            // DYNAMIC CUSTOM FIELDS COLUMNS
+            // ===================================================
+            ...customFieldKeys.map((key) => ({
+                id: `customFields.${key}`,
 
+                accessorFn: (row) => {
+                    const customFields = parseCustomFields(row.customFields);
+                    return customFields[key];
+                },
+
+                header: ({ column }) => (
+                    <DataGridColumnHeader
+                        title={formatCustomFieldLabel(key)}
+                        column={column}
+                        visibility
+                    />
+                ),
+                meta: {
+                    headerTitle: formatCustomFieldLabel(key),
+                },
+                cell: ({ row }) => {
+                    const customFields = parseCustomFields(
+                        row.original.customFields
+                    );
+
+                    return (
+                        <span
+                            className="block max-w-[220px] truncate"
+                            title={formatCustomFieldValue(customFields[key])}
+                        >
+                            {formatCustomFieldValue(customFields[key])}
+                        </span>
+                    );
+                },
+                size: 180,
+                enableSorting: false,
+            })),
             {
                 accessorKey: "createdAt",
                 id: "createdAt",
@@ -2108,6 +2206,7 @@ const BrandManufacturerList = () => {
             bulkLoading,
             toggleCurrentPageSelection,
             toggleRowSelection,
+            customFieldKeys,
             canView,
             canEdit,
             canManage,

@@ -442,6 +442,7 @@ model StaffUser {
   skype            String?
   defaultLanguage  String?
   direction        String?
+    departmentIds    String[]  @default([])
   timezone         String?
   emailSignature   String?
   sendWelcomeEmail Boolean   @default(true)
@@ -1733,6 +1734,8 @@ model Production {
   id                 String    @id @default(uuid()) @db.VarChar(36)
   productionDate     DateTime  @default(now())
   shiftId            String?   @db.VarChar(36)
+    departmentIds String[] @default([])
+  staffIds      String[] @default([])
   machineId          String?   @db.VarChar(36)
   itemId             String?   @db.VarChar(36)
   productionQuantity Float     @default(0)
@@ -1760,4 +1763,18 @@ model Production {
   @@index([deletedAt])
   @@index([createdAt])
   @@map("Production")
+}
+
+model CustomFieldModuleSelection {
+  id             String   @id @default(cuid())
+  moduleKey      String   @unique
+  selectedFields String[] @default([])
+
+  createdBy String?
+  updatedBy String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("custom_field_module_selection")
 }

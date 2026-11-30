@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { CalendarDays, ChevronDown } from 'lucide-react';
+import { CalendarDays, ChevronDown, Search, X, } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -236,6 +236,8 @@ export function StoreClientFiltersSheet({
   setUpdatedFrom,
   updatedTo = '',
   setUpdatedTo,
+  searchInput,
+  setSearchInput,
 }) {
   const [open, setOpen] = useState(false);
 
@@ -318,7 +320,7 @@ export function StoreClientFiltersSheet({
     setAddedTo?.('');
     setUpdatedFrom?.('');
     setUpdatedTo?.('');
-
+    setSearchInput("");
     resetPagination();
     setOpen(false);
   };
@@ -343,15 +345,48 @@ export function StoreClientFiltersSheet({
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>{trigger}</SheetTrigger>
 
-      <SheetContent
-        className="inset-y-5 end-5 flex h-auto w-[calc(100%-2.5rem)] flex-col rounded-lg p-0 sm:w-[420px] sm:max-w-none"
-      >
+      <SheetContent className="sm:w-[320px] sm:max-w-none inset-5 start-auto h-auto rounded-lg p-0 [&_[data-slot=sheet-close]]:top-4.5 [&_[data-slot=sheet-close]]:end-5">
         <SheetHeader className="border-b border-border px-5 py-3.5">
-          <SheetTitle>Inventory Filters</SheetTitle>
+          <SheetTitle>Stock Filters</SheetTitle>
         </SheetHeader>
 
         <SheetBody className="min-h-0 flex-1 py-0">
           <ScrollArea className="h-[calc(100dvh-12rem)]">
+            {/* SEARCH */}
+            <div className="px-5 pt-5">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      handleSearch(event);
+                      setOpen(false);
+                    }
+                  }}
+                  placeholder="Search brand/manufacturer"
+                  className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-9 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  autoComplete="off"
+                />
+
+                {searchInput.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setSearchInput("");
+                      setOpen(false);
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="space-y-5 p-5">
 
               {/* INVENTORY FILTERS */}
@@ -434,7 +469,7 @@ export function StoreClientFiltersSheet({
               {/* DATE FILTERS */}
               <div className="grid grid-cols-1 gap-5">
                 <DateRangeFilter
-                  label="Added Date"
+                  label="Created Date"
                   date={draftAddedDate}
                   setDate={setDraftAddedDate}
                 />

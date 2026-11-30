@@ -161,7 +161,7 @@ export function ProductionClientFiltersSheet({
 
     const fetchUsers = async () => {
       try {
-        const response = await fetch("/api/production/filter-users");
+        const response = await fetch("/api/inventory/filter-users");
         const result = await response.json();
 
         if (response.ok && result.success) {

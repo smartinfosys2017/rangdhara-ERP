@@ -72,15 +72,15 @@ const buildRegisterDateRange = (from, to) => {
     range:
       start || end
         ? {
-            ...(start ? { gte: start } : {}),
-            ...(end
-              ? {
-                  lt: new Date(
-                    end.getTime() + 24 * 60 * 60 * 1000,
-                  ),
-                }
-              : {}),
-          }
+          ...(start ? { gte: start } : {}),
+          ...(end
+            ? {
+              lt: new Date(
+                end.getTime() + 24 * 60 * 60 * 1000,
+              ),
+            }
+            : {}),
+        }
         : undefined,
   };
 };
@@ -133,27 +133,27 @@ const getLocationMachineMaps = async (stockBalances) => {
   const [locations, machines] = await Promise.all([
     locationIds.length
       ? prisma.location.findMany({
-          where: {
-            id: { in: locationIds },
-          },
-          select: {
-            id: true,
-            locationName: true,
-          },
-        })
+        where: {
+          id: { in: locationIds },
+        },
+        select: {
+          id: true,
+          locationName: true,
+        },
+      })
       : [],
 
     machineIds.length
       ? prisma.machineMaster.findMany({
-          where: {
-            id: { in: machineIds },
-          },
-          select: {
-            id: true,
-            machineName: true,
-            machineNumber: true,
-          },
-        })
+        where: {
+          id: { in: machineIds },
+        },
+        select: {
+          id: true,
+          machineName: true,
+          machineNumber: true,
+        },
+      })
       : [],
   ]);
 
@@ -207,6 +207,88 @@ export async function GET(request) {
     const id = searchParams.get("id");
 
     // =================================================
+    // BRAND LOOKUP HELPER
+    // =================================================
+
+    const getBrandMap = async (brandIds = []) => {
+      const uniqueBrandIds = [
+        ...new Set(
+          brandIds
+            .filter(Boolean)
+            .map((brandId) => String(brandId)),
+        ),
+      ];
+
+      if (!uniqueBrandIds.length) {
+        return new Map();
+      }
+
+      const brands = await prisma.brandManufacturer.findMany({
+        where: {
+          id: {
+            in: uniqueBrandIds,
+          },
+          deletedAt: null,
+          status: true,
+        },
+        select: {
+          id: true,
+          brandName: true,
+          manufacturerName: true,
+        },
+      });
+
+      return new Map(
+        brands.map((brand) => [
+          String(brand.id),
+          {
+            BrandName: brand.brandName || "-",
+            ManufacturerName: brand.manufacturerName || "-",
+          },
+        ]),
+      );
+    };
+
+    // =================================================
+    // BRAND-WISE QUANTITY HELPER
+    // =================================================
+
+    const buildBrandWiseQty = (manageQtyByLocation = []) => {
+      const brandWiseMap = new Map();
+
+      for (const stock of manageQtyByLocation) {
+        const brandId = stock.ItemBrandid
+          ? String(stock.ItemBrandid)
+          : "NO_BRAND";
+
+        if (!brandWiseMap.has(brandId)) {
+          brandWiseMap.set(brandId, {
+            ItemBrandid: stock.ItemBrandid || null,
+            BrandName: stock.BrandName || "No Brand",
+            ManufacturerName: stock.ManufacturerName || "-",
+            Qty: 0,
+            locationWiseQty: [],
+          });
+        }
+
+        const brand = brandWiseMap.get(brandId);
+        const qty = Number(stock.ManageQty) || 0;
+
+        brand.Qty += qty;
+
+        brand.locationWiseQty.push({
+          LocationType: stock.LocationType,
+          LocationId: stock.LocationId,
+          LocationName:
+            stock.LocationName || stock.MachineName || "-",
+          Qty: qty,
+        });
+      }
+
+      return Array.from(brandWiseMap.values());
+    };
+
+    // =================================================
     // SINGLE ITEM
     // =================================================
 
@@ -247,23 +329,22 @@ export async function GET(request) {
 
         itemMaster.ItemGroupid
           ? prisma.itemGroup.findFirst({
-              where: {
-                id: itemMaster.ItemGroupid,
-                deletedAt: null,
-              },
-            })
+            where: {
+              id: itemMaster.ItemGroupid,
+              deletedAt: null,
+            },
+          })
           : null,
 
         itemMaster.Unitid
           ? prisma.unit.findFirst({
-              where: {
-                id: itemMaster.Unitid,
-                deletedAt: null,
-              },
-            })
+            where: {
+              id: itemMaster.Unitid,
+              deletedAt: null,
+            },
+          })
           : null,
 
-        // InventoryStockBalance does not have deletedAt.
         prisma.inventoryStockBalance.findMany({
           where: {
             ItemMasterid: itemMaster.id,
@@ -274,44 +355,104 @@ export async function GET(request) {
         }),
       ]);
 
+      // ===============================================
+      // BRAND MAP
+      // ===============================================
+
+      const brandMap = await getBrandMap(
+        stockBalances.map((stock) => stock.ItemBrandid),
+      );
+
+      // ===============================================
+      // STAFF
+      // ===============================================
+
       const [addedBy, lastUpdatedBy] = await Promise.all([
         latestIssueReceipt?.Issue_by
           ? prisma.StaffUser.findFirst({
-              where: {
-                id: latestIssueReceipt.Issue_by,
-              },
-            })
+            where: {
+              id: latestIssueReceipt.Issue_by,
+            },
+          })
           : null,
 
         latestIssueReceipt?.RecivedBy
           ? prisma.StaffUser.findFirst({
-              where: {
-                id: latestIssueReceipt.RecivedBy,
-              },
-            })
+            where: {
+              id: latestIssueReceipt.RecivedBy,
+            },
+          })
           : null,
       ]);
+
+      // ===============================================
+      // LOCATION / MACHINE LOOKUPS
+      // ===============================================
 
       const { locationMap, machineMap } =
         await getLocationMachineMaps(stockBalances);
 
-      const manageQtyByLocation = stockBalances.map((stock) =>
-        formatManageQty(stock, locationMap, machineMap),
-      );
+      // ===============================================
+      // FORMAT STOCK
+      // ===============================================
+
+      const manageQtyByLocation = stockBalances.map((stock) => {
+        const formattedStock = formatManageQty(
+          stock,
+          locationMap,
+          machineMap,
+        );
+
+        const brand = stock.ItemBrandid
+          ? brandMap.get(String(stock.ItemBrandid))
+          : null;
+
+        return {
+          ...formattedStock,
+
+          ItemBrandid: stock.ItemBrandid || null,
+
+          BrandName: brand?.BrandName || "No Brand",
+
+          ManufacturerName:
+            brand?.ManufacturerName || "-",
+        };
+      });
+
+      // ===============================================
+      // TOTAL QUANTITY
+      // ===============================================
 
       const totalManageQty = manageQtyByLocation.reduce(
-        (total, stock) => total + stock.ManageQty,
+        (total, stock) =>
+          total + (Number(stock.ManageQty) || 0),
         0,
       );
 
+      // ===============================================
+      // BRAND-WISE QUANTITY
+      // ===============================================
+
+      const brandWiseQty = buildBrandWiseQty(
+        manageQtyByLocation,
+      );
+
+      // ===============================================
+      // RESPONSE
+      // ===============================================
+
       return NextResponse.json({
         success: true,
+
         data: {
           id: itemMaster.id,
+
           ItemMaster: itemMaster,
 
           GroupName:
-            itemGroup?.groupName || itemGroup?.name || "-",
+            itemGroup?.groupName ||
+            itemGroup?.name ||
+            "-",
 
           ItemName: itemMaster.ItemName || "-",
 
@@ -325,17 +466,37 @@ export async function GET(request) {
 
           manageQtyByLocation,
 
+          brandWiseQty,
+
           LocationQty: manageQtyByLocation
-            .filter((stock) => stock.LocationType === "LOCATION")
-            .reduce((sum, stock) => sum + stock.ManageQty, 0),
+            .filter(
+              (stock) => stock.LocationType === "LOCATION",
+            )
+            .reduce(
+              (sum, stock) =>
+                sum + (Number(stock.ManageQty) || 0),
+              0,
+            ),
 
           MachineQty: manageQtyByLocation
-            .filter((stock) => stock.LocationType === "MACHINE")
-            .reduce((sum, stock) => sum + stock.ManageQty, 0),
+            .filter(
+              (stock) => stock.LocationType === "MACHINE",
+            )
+            .reduce(
+              (sum, stock) =>
+                sum + (Number(stock.ManageQty) || 0),
+              0,
+            ),
 
           VendorQty: manageQtyByLocation
-            .filter((stock) => stock.LocationType === "VENDOR")
-            .reduce((sum, stock) => sum + stock.ManageQty, 0),
+            .filter(
+              (stock) => stock.LocationType === "VENDOR",
+            )
+            .reduce(
+              (sum, stock) =>
+                sum + (Number(stock.ManageQty) || 0),
+              0,
+            ),
 
           RestockLevel:
             toRegisterNumber(itemMaster.RelocateLevel) ?? 0,
@@ -374,7 +535,9 @@ export async function GET(request) {
     );
 
     const sort = searchParams.get("sort") || "AddedDate";
-    const dir = searchParams.get("dir") === "asc" ? "asc" : "desc";
+
+    const dir =
+      searchParams.get("dir") === "asc" ? "asc" : "desc";
 
     const sortField = REGISTER_SORT_FIELDS.includes(sort)
       ? sort
@@ -382,9 +545,12 @@ export async function GET(request) {
 
     const query = (
       searchParams.get("query") || ""
-    ).trim().toLowerCase();
+    )
+      .trim()
+      .toLowerCase();
 
-    const restockLevel = searchParams.get("restockLevel") || "";
+    const restockLevel =
+      searchParams.get("restockLevel") || "";
 
     if (restockLevel && !["lte", "gt"].includes(restockLevel)) {
       return NextResponse.json(
@@ -396,9 +562,24 @@ export async function GET(request) {
       );
     }
 
-    const groupIds = getRegisterParamList(searchParams, "groupId");
-    const itemIds = getRegisterParamList(searchParams, "itemId");
-    const itemTypeIds = getRegisterParamList(searchParams, "itemTypeId");
+    // =================================================
+    // FILTER PARAMETERS
+    // =================================================
+
+    const groupIds = getRegisterParamList(
+      searchParams,
+      "groupId",
+    );
+
+    const itemIds = getRegisterParamList(
+      searchParams,
+      "itemId",
+    );
+
+    const itemTypeIds = getRegisterParamList(
+      searchParams,
+      "itemTypeId",
+    );
 
     const addedRange = buildRegisterDateRange(
       searchParams.get("addedFrom"),
@@ -410,7 +591,8 @@ export async function GET(request) {
       searchParams.get("updatedTo"),
     );
 
-    const rangeError = addedRange.error || updatedRange.error;
+    const rangeError =
+      addedRange.error || updatedRange.error;
 
     if (rangeError) {
       return NextResponse.json(
@@ -432,26 +614,27 @@ export async function GET(request) {
 
         ...(groupIds.length
           ? {
-              ItemGroupid: {
-                in: groupIds,
-              },
-            }
+            ItemGroupid: {
+              in: groupIds,
+            },
+          }
           : {}),
 
         ...(itemIds.length
           ? {
-              id: {
-                in: itemIds,
-              },
-            }
+            id: {
+              in: itemIds,
+            },
+          }
           : {}),
 
         ...(addedRange.range
           ? {
-              createdAt: addedRange.range,
-            }
+            createdAt: addedRange.range,
+          }
           : {}),
       },
+
       orderBy: {
         createdAt: "desc",
       },
@@ -509,7 +692,6 @@ export async function GET(request) {
 
       prisma.StaffUser.findMany(),
 
-      // InventoryStockBalance does not have deletedAt.
       prisma.inventoryStockBalance.findMany({
         where: {
           ItemMasterid: {
@@ -520,6 +702,15 @@ export async function GET(request) {
           updatedAt: "desc",
         },
       }),
+    ]);
+
+    // =================================================
+    // BRAND MAP
+    // =================================================
+
+    const brandMap = await getBrandMap([
+      ...stockBalances.map((stock) => stock.ItemBrandid),
+      ...issueReceipts.map((receipt) => receipt.ItemBrandid),
     ]);
 
     // =================================================
@@ -543,7 +734,10 @@ export async function GET(request) {
     const unitMap = new Map(
       units.map((unit) => [
         String(unit.id),
-        unit.unitName || unit.name || unit.abbreviation || "-",
+        unit.unitName ||
+        unit.name ||
+        unit.abbreviation ||
+        "-",
       ]),
     );
 
@@ -594,9 +788,26 @@ export async function GET(request) {
         stockByItemMap.set(itemMasterId, []);
       }
 
-      stockByItemMap.get(itemMasterId).push(
-        formatManageQty(stock, locationMap, machineMap),
+      const formattedStock = formatManageQty(
+        stock,
+        locationMap,
+        machineMap,
       );
+
+      const brand = stock.ItemBrandid
+        ? brandMap.get(String(stock.ItemBrandid))
+        : null;
+
+      stockByItemMap.get(itemMasterId).push({
+        ...formattedStock,
+
+        ItemBrandid: stock.ItemBrandid || null,
+
+        BrandName: brand?.BrandName || "No Brand",
+
+        ManufacturerName:
+          brand?.ManufacturerName || "-",
+      });
     }
 
     // =================================================
@@ -612,8 +823,17 @@ export async function GET(request) {
         stockByItemMap.get(itemId) || [];
 
       const totalManageQty = manageQtyByLocation.reduce(
-        (total, stock) => total + stock.ManageQty,
+        (total, stock) =>
+          total + (Number(stock.ManageQty) || 0),
         0,
+      );
+
+      // ===============================================
+      // BRAND-WISE QUANTITY
+      // ===============================================
+
+      const brandWiseQty = buildBrandWiseQty(
+        manageQtyByLocation,
       );
 
       return {
@@ -631,17 +851,37 @@ export async function GET(request) {
 
         manageQtyByLocation,
 
+        brandWiseQty,
+
         LocationQty: manageQtyByLocation
-          .filter((stock) => stock.LocationType === "LOCATION")
-          .reduce((sum, stock) => sum + stock.ManageQty, 0),
+          .filter(
+            (stock) => stock.LocationType === "LOCATION",
+          )
+          .reduce(
+            (sum, stock) =>
+              sum + (Number(stock.ManageQty) || 0),
+            0,
+          ),
 
         MachineQty: manageQtyByLocation
-          .filter((stock) => stock.LocationType === "MACHINE")
-          .reduce((sum, stock) => sum + stock.ManageQty, 0),
+          .filter(
+            (stock) => stock.LocationType === "MACHINE",
+          )
+          .reduce(
+            (sum, stock) =>
+              sum + (Number(stock.ManageQty) || 0),
+            0,
+          ),
 
         VendorQty: manageQtyByLocation
-          .filter((stock) => stock.LocationType === "VENDOR")
-          .reduce((sum, stock) => sum + stock.ManageQty, 0),
+          .filter(
+            (stock) => stock.LocationType === "VENDOR",
+          )
+          .reduce(
+            (sum, stock) =>
+              sum + (Number(stock.ManageQty) || 0),
+            0,
+          ),
 
         RestockLevel:
           toRegisterNumber(item.RelocateLevel) ?? 0,
@@ -686,8 +926,11 @@ export async function GET(request) {
 
     if (restockLevel) {
       register = register.filter((row) => {
-        const balance = toRegisterNumber(row.Balance) ?? 0;
-        const level = toRegisterNumber(row.RestockLevel) ?? 0;
+        const balance =
+          toRegisterNumber(row.Balance) ?? 0;
+
+        const level =
+          toRegisterNumber(row.RestockLevel) ?? 0;
 
         return restockLevel === "lte"
           ? balance <= level
@@ -720,11 +963,22 @@ export async function GET(request) {
           row.UnitMeasure,
           row.AddedBy,
           row.LastUpdatedBy,
-          ...row.manageQtyByLocation.map(
-            (stock) => stock.LocationName || stock.MachineName || "",
-          ),
+
+          ...row.brandWiseQty.flatMap((brand) => [
+            brand.BrandName || "",
+            brand.ManufacturerName || "",
+          ]),
+
+          ...row.manageQtyByLocation.flatMap((stock) => [
+            stock.BrandName || "",
+            stock.ManufacturerName || "",
+            stock.LocationName || "",
+            stock.MachineName || "",
+          ]),
         ].some((value) =>
-          String(value ?? "").toLowerCase().includes(query),
+          String(value ?? "")
+            .toLowerCase()
+            .includes(query),
         ),
       );
     }
@@ -802,7 +1056,8 @@ export async function GET(request) {
       {
         success: false,
         message:
-          error?.message || "Failed loading Inventory Register",
+          error?.message ||
+          "Failed loading Inventory Register",
       },
       { status: 500 },
     );
