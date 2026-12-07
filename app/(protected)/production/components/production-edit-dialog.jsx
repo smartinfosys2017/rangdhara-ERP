@@ -31,14 +31,16 @@ import ProductionCustomFields, { validateRequiredCustomFields, } from "./product
 
 // ======================================================
 // API
+// Shifts, machines, items and units all come from the
+// production dropdowns endpoint (same as the add dialog).
 // ======================================================
 
 const API = {
-  shifts: "/api/hr/Shift?limit=10000&status=active",
   dropdowns: "/api/production?type=dropdowns",
   production: "/api/production",
-  departments: "/api/support/departments",
+  departments: "/api/hr/departments",
   staff: "/api/production?type=staff",
+  positions: "/api/hr/Position?page=1&limit=10000&sort=createdAt&dir=desc",
 };
 
 // ======================================================
@@ -52,7 +54,6 @@ const getDefaultForm = () => ({
   staffIds: [],
   machineId: "",
   itemId: "",
-  unitId: "",
   productionQuantity: "",
   remarks: "",
 });
@@ -66,6 +67,25 @@ const getResponseList = (result) => {
   return [];
 };
 
+// customFields can arrive as an object or as a JSON string.
+const parseCustomFields = (value) => {
+  if (!value) return {};
+
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  return typeof value === "object" && !Array.isArray(value) ? value : {};
+};
+
 const getItemId = (item) =>
   item?.id || item?.ItemMasterid || item?.itemId || "";
 
@@ -74,6 +94,47 @@ const getItemName = (item) =>
 
 const getItemUnitId = (item) =>
   item?.Unitid || item?.unitId || item?.unit?.id || item?.Unit?.id || "";
+
+const normalizeText = (value = "") =>
+  String(value).trim().toLowerCase();
+
+const getMachineDepartmentIds = (machine) =>
+  Array.isArray(machine?.departmentIds)
+    ? machine.departmentIds.map(String)
+    : [];
+
+const getMachineStaffIds = (machine) =>
+  Array.isArray(machine?.staffIds)
+    ? machine.staffIds.map(String)
+    : [];
+
+const machineHasItem = (machine, selectedItem) => {
+  if (!machine || !selectedItem) return false;
+
+  // Direct ItemMaster machine assignment.
+  if (
+    selectedItem.Machineid &&
+    String(selectedItem.Machineid) === String(machine.id)
+  ) {
+    return true;
+  }
+
+  // Fallback: match the machine's assigned item details.
+  const itemName = normalizeText(getItemName(selectedItem));
+  const itemId = String(getItemId(selectedItem));
+
+  return (
+    Array.isArray(machine.itemDetails) &&
+    machine.itemDetails.some((detail) => {
+      const assignedItem = String(detail?.Selecteditem ?? "");
+
+      return (
+        normalizeText(assignedItem) === itemName ||
+        assignedItem === itemId
+      );
+    })
+  );
+};
 
 const getItemUnitLabel = (item, units = []) => {
   const unitId = getItemUnitId(item);
@@ -209,10 +270,23 @@ const getDepartmentName = (department) =>
   department?.departmentName ||
   `Department #${department?.id}`;
 
-const getStaffName = (staff) =>
-  `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
-  staff?.email ||
-  `Staff #${staff?.id}`;
+const getStaffName = (staff, positions = []) => {
+  const name =
+    `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
+    staff?.email ||
+    `Staff #${staff?.id}`;
+
+  const position = positions.find(
+    (item) => String(item.id) === String(staff?.positionId)
+  );
+
+  const designation =
+    position?.positionName ||
+    position?.name ||
+    "";
+
+  return designation ? `${name} (${designation})` : name;
+};
 
 // ======================================================
 // SEARCHABLE DROPDOWN
@@ -299,7 +373,7 @@ function SearchableDropdown({
                 </>
               ) : (
                 <span className="text-muted-foreground">
-                  {toTitleCase(placeholder)}
+                  {placeholder}
                 </span>
               )}
             </div>
@@ -318,7 +392,7 @@ function SearchableDropdown({
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder={toTitleCase(searchPlaceholder)}
+              placeholder={searchPlaceholder}
               className="h-10 border-0 shadow-none focus-visible:ring-0"
             />
           </div>
@@ -336,7 +410,7 @@ function SearchableDropdown({
                 className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
               >
                 <span className="text-muted-foreground">
-                  {toTitleCase(placeholder)}
+                  {placeholder}
                 </span>
 
                 <Check
@@ -396,7 +470,11 @@ function SearchableDropdown({
     </div>
   );
 }
+const getDateOnly = (value) => {
+  if (!value) return "";
 
+  return String(value).slice(0, 10);
+};
 // ======================================================
 // COMPONENT
 // ======================================================
@@ -406,6 +484,7 @@ export default function ProductionEditDialog({
   closeDialog,
   onSuccess,
   item,
+  productions = [],
 }) {
   const [form, setForm] = useState(getDefaultForm);
   const [errors, setErrors] = useState({});
@@ -421,7 +500,16 @@ export default function ProductionEditDialog({
   const [loadingStaff, setLoadingStaff] = useState(false);
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
   const [customFields, setCustomFields] = useState({});
-  const [customFieldsReady, setCustomFieldsReady] = useState(false);
+  const [positions, setPositions] = useState([]);
+
+  // Saved ids of the record being edited. A saved shift, machine or item
+  // that is now inactive is not in the dropdown, so it is only validated
+  // when the user changes it.
+  const originalShiftId = String(item?.shiftId || item?.shift?.id || "");
+  const originalMachineId = String(item?.machineId || item?.machine?.id || "");
+  const originalItemId = String(
+    item?.itemId || item?.item?.id || item?.ItemMasterid || "",
+  );
 
   // ======================================================
   // LOAD DROPDOWNS
@@ -436,21 +524,14 @@ export default function ProductionEditDialog({
       setLoadingDropdowns(true);
 
       try {
-        const [shiftResult, dropdownResult, departmentResult] =
+        const [dropdownResult, departmentResult, positionResult] =
           await Promise.allSettled([
-            fetchJson(API.shifts, "shifts"),
             fetchJson(API.dropdowns, "production dropdowns"),
             fetchJson(API.departments, "departments"),
+            fetchJson(API.positions, "positions"),
           ]);
 
         if (cancelled) return;
-
-        if (shiftResult.status === "fulfilled") {
-          setShifts(getResponseList(shiftResult.value));
-        } else {
-          console.error("PRODUCTION SHIFTS DROPDOWN ERROR:", shiftResult.reason);
-          setShifts([]);
-        }
 
         if (departmentResult.status === "fulfilled") {
           setDepartments(getResponseList(departmentResult.value));
@@ -459,14 +540,26 @@ export default function ProductionEditDialog({
           setDepartments([]);
         }
 
+        if (positionResult.status === "fulfilled") {
+          setPositions(getResponseList(positionResult.value));
+        } else {
+          console.error("PRODUCTION POSITIONS ERROR:", positionResult.reason);
+          setPositions([]);
+        }
+
         if (dropdownResult.status === "fulfilled") {
           const data = dropdownResult.value?.data || {};
 
+          setShifts(Array.isArray(data.shifts) ? data.shifts : []);
           setMachines(Array.isArray(data.machines) ? data.machines : []);
           setItems(Array.isArray(data.items) ? data.items : []);
           setUnits(Array.isArray(data.units) ? data.units : []);
         } else {
           console.error("PRODUCTION DROPDOWNS ERROR:", dropdownResult.reason);
+          showErrorToast(
+            dropdownResult.reason?.message || "Failed to load dropdowns.",
+          );
+          setShifts([]);
           setMachines([]);
           setItems([]);
           setUnits([]);
@@ -491,20 +584,12 @@ export default function ProductionEditDialog({
     if (!open) return;
 
     if (item) {
-      const productionItem = item?.item || null;
-
       setForm({
         productionDate: toDateTimeInput(item?.productionDate),
         shiftId: String(item?.shiftId || item?.shift?.id || ""),
         machineId: String(item?.machineId || item?.machine?.id || ""),
         itemId: String(
-          item?.itemId || productionItem?.id || item?.ItemMasterid || "",
-        ),
-        unitId: String(
-          productionItem?.Unitid ||
-          productionItem?.unit?.id ||
-          item?.unitId ||
-          "",
+          item?.itemId || item?.item?.id || item?.ItemMasterid || "",
         ),
         productionQuantity: item?.productionQuantity ?? "",
         remarks: item?.remarks || "",
@@ -519,16 +604,19 @@ export default function ProductionEditDialog({
           []
         ).map(String),
       });
-      setCustomFields(item?.customFields ?? {});
-      setCustomFieldDefinitions([]);
-      setCustomFieldsReady(false);
+
+      // Only the values are reset here. The definitions belong to the
+      // child component and are reported through onFieldsLoaded.
+      setCustomFields(parseCustomFields(item?.customFields));
     } else {
       setForm(getDefaultForm());
       setCustomFields({});
     }
 
     setErrors({});
-  }, [open, item]);
+    // Keyed on the id so a list refresh doesn't wipe the user's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, item?.id]);
 
   // ======================================================
   // LOAD STAFF BASED ON SELECTED DEPARTMENTS
@@ -564,10 +652,16 @@ export default function ProductionEditDialog({
         // Remove selected staff who are not in the selected departments.
         const validIds = new Set(list.map((staff) => String(staff.id)));
 
-        setForm((prev) => ({
-          ...prev,
-          staffIds: prev.staffIds.filter((id) => validIds.has(String(id))),
-        }));
+        setForm((prev) => {
+          const staffIds = prev.staffIds.filter((id) =>
+            validIds.has(String(id))
+          );
+
+          return {
+            ...prev,
+            staffIds,
+          };
+        });
       } catch (error) {
         if (cancelled) return;
 
@@ -598,10 +692,10 @@ export default function ProductionEditDialog({
   const staffOptions = useMemo(
     () =>
       staffList.map((staff) => ({
-        label: capitalizeWords(getStaffName(staff)),
+        label: capitalizeWords(getStaffName(staff, positions)),
         value: String(staff.id),
       })),
-    [staffList],
+    [staffList, positions],
   );
 
   // ======================================================
@@ -648,6 +742,93 @@ export default function ProductionEditDialog({
     }));
   };
 
+  const handleItemChange = (value) => {
+    const selected = items.find(
+      (record) => String(getItemId(record)) === String(value)
+    );
+
+    if (!selected) {
+      setForm((prev) => ({
+        ...prev,
+        itemId: "",
+        machineId: "",
+        departmentIds: [],
+        staffIds: [],
+      }));
+
+      setErrors((prev) => ({
+        ...prev,
+        itemId: "",
+        machineId: "",
+      }));
+
+      return;
+    }
+
+    // Find machines assigned to the selected item.
+    const matchingMachines = machines.filter((machine) =>
+      machineHasItem(machine, selected)
+    );
+
+    // Keep the current machine if it supports this item.
+    // Otherwise select the first matching machine.
+    const matchedMachine =
+      matchingMachines.find(
+        (machine) =>
+          String(machine.id) === String(form.machineId)
+      ) ||
+      matchingMachines[0] ||
+      null;
+
+    setForm((prev) => ({
+      ...prev,
+      itemId: String(getItemId(selected)),
+      machineId: matchedMachine ? String(matchedMachine.id) : "",
+      departmentIds: getMachineDepartmentIds(matchedMachine),
+      staffIds: getMachineStaffIds(matchedMachine),
+    }));
+
+    setErrors((prev) => ({
+      ...prev,
+      itemId: "",
+      machineId: "",
+    }));
+  };
+
+  const handleMachineChange = (value) => {
+    const selectedMachine = machines.find(
+      (machine) => String(machine.id) === String(value)
+    );
+
+    if (!selectedMachine) {
+      setForm((prev) => ({
+        ...prev,
+        machineId: "",
+        departmentIds: [],
+        staffIds: [],
+      }));
+
+      setErrors((prev) => ({
+        ...prev,
+        machineId: "",
+      }));
+
+      return;
+    }
+
+    setForm((prev) => ({
+      ...prev,
+      machineId: String(selectedMachine.id),
+      departmentIds: getMachineDepartmentIds(selectedMachine),
+      staffIds: getMachineStaffIds(selectedMachine),
+    }));
+
+    setErrors((prev) => ({
+      ...prev,
+      machineId: "",
+    }));
+  };
+
   const handleDepartmentsChange = (values) => {
     const selected = Array.isArray(values) ? values.map(String) : [];
 
@@ -676,23 +857,6 @@ export default function ProductionEditDialog({
     }));
   };
 
-  const handleItemChange = (value) => {
-    const selected = items.find(
-      (record) => String(getItemId(record)) === String(value),
-    );
-
-    setForm((prev) => ({
-      ...prev,
-      itemId: value,
-      unitId: String(getItemUnitId(selected) || ""),
-    }));
-
-    setErrors((prev) => ({
-      ...prev,
-      itemId: "",
-    }));
-  };
-
   // ======================================================
   // VALIDATION
   // ======================================================
@@ -706,36 +870,53 @@ export default function ProductionEditDialog({
 
     if (!form.shiftId) {
       newErrors.shiftId = "Please select a shift.";
-    } else if (!selectedShift) {
+    } else if (!selectedShift && form.shiftId !== originalShiftId) {
       newErrors.shiftId = "Please select a valid shift.";
+    } else if (form.productionDate) {
+      const duplicateProduction = productions.find(
+        (record) =>
+          String(record.id) !== String(item?.id) &&
+          getDateOnly(record.productionDate) ===
+          getDateOnly(form.productionDate) &&
+          String(record.shiftId || record.shift?.id) ===
+          String(form.shiftId)
+      );
+
+      if (duplicateProduction) {
+        newErrors.shiftId =
+          "This shift is already added for the selected production date.";
+      }
     }
 
-    if (!form.departmentIds.length) {
-      newErrors.departmentIds = "Please select at least one department.";
-    }
 
-    if (!form.staffIds.length) {
-      newErrors.staffIds = "Please select at least one staff member.";
-    }
+    // if (!form.departmentIds.length) {
+    //   newErrors.departmentIds = "Please select at least one department.";
+    // }
+
+    // if (!form.staffIds.length) {
+    //   newErrors.staffIds = "Please select at least one staff member.";
+    // }
 
     if (!form.machineId) {
       newErrors.machineId = "Please select a machine.";
-    } else if (!selectedMachine) {
+    } else if (!selectedMachine && form.machineId !== originalMachineId) {
       newErrors.machineId = "Please select a valid machine.";
     }
 
     if (!form.itemId) {
       newErrors.itemId = "Please select an item.";
-    } else if (!selectedItem) {
+    } else if (!selectedItem && form.itemId !== originalItemId) {
       newErrors.itemId = "Please select a valid item.";
     }
 
-    if (
-      form.productionQuantity !== "" &&
-      (!Number.isFinite(Number(form.productionQuantity)) ||
-        Number(form.productionQuantity) < 0)
+    if (form.productionQuantity === "") {
+      newErrors.productionQuantity = "Production quantity is required.";
+    } else if (
+      !Number.isFinite(Number(form.productionQuantity)) ||
+      Number(form.productionQuantity) <= 0
     ) {
-      newErrors.productionQuantity = "Enter a valid production quantity.";
+      newErrors.productionQuantity =
+        "Production quantity must be greater than 0.";
     }
 
     setErrors(newErrors);
@@ -787,10 +968,10 @@ export default function ProductionEditDialog({
 
     const productionData = {
       id: item.id,
-      productionDate: form.productionDate,
+      productionDate: form.productionDate.slice(0, 10),
       shiftId: form.shiftId,
       machineId: form.machineId,
-      itemId: String(getItemId(selectedItem)),
+      itemId: String(form.itemId),
       productionQuantity:
         form.productionQuantity === "" ? 0 : Number(form.productionQuantity),
       remarks: form.remarks.trim(),
@@ -843,7 +1024,7 @@ export default function ProductionEditDialog({
       }}
     >
       <DialogContent
-        className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden px-4 sm:px-6 md:px-10"
+        className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-y-auto px-4 sm:px-6 md:px-10"
         variant="fullscreen"
       >
         <DialogHeader>
@@ -851,8 +1032,8 @@ export default function ProductionEditDialog({
           <DialogDescription>Update production information.</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
-          <DialogBody>
+        {/* <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7"> */}
+          <DialogBody className="space-y-6">
             {/* PRODUCTION DATE */}
             <div>
               <label className="mb-2 block text-sm font-medium">
@@ -910,8 +1091,8 @@ export default function ProductionEditDialog({
             {/* SHIFT */}
             <SearchableDropdown
               label="Select Shift"
-              placeholder="Select Shift"
-              searchPlaceholder="Search Shift..."
+              placeholder="Select shift"
+              searchPlaceholder="Search shift..."
               value={form.shiftId}
               options={shifts}
               getOptionId={(option) => option.id}
@@ -920,20 +1101,50 @@ export default function ProductionEditDialog({
               loading={loadingDropdowns}
               error={errors.shiftId}
             />
+            {/* ITEM */}
+            <SearchableDropdown
+              label="Item"
+              placeholder="Select item"
+              searchPlaceholder="Search item..."
+              value={form.itemId}
+              options={items}
+              getOptionId={getItemId}
+              getOptionLabel={getItemName}
+              onChange={handleItemChange}
+              loading={loadingDropdowns}
+              disabled={items.length === 0}
+              error={errors.itemId}
+            />
+
+            {/* MACHINE */}
+            <SearchableDropdown
+              label="Select Machine"
+              placeholder="Select machine"
+              searchPlaceholder="Search machine..."
+              value={form.machineId}
+              options={machines}
+              getOptionId={(option) => option.id}
+              getOptionLabel={(option) =>
+                `${option.machineName || ""} (${option.machineCode || ""})`
+              }
+              onChange={handleMachineChange}
+              loading={loadingDropdowns}
+              error={errors.machineId}
+            />
 
             {/* DEPARTMENTS */}
             <div className="space-y-2">
               <label className="mb-2 block text-sm font-medium">
                 Select Department{" "}
-                <span className="text-destructive">*</span>
+                {/* <span className="text-destructive">*</span> */}
               </label>
 
               <MultiSelect
                 options={departmentOptions}
                 value={form.departmentIds}
                 onValueChange={handleDepartmentsChange}
-                placeholder="Select Departments"
-                searchPlaceholder="Search Departments..."
+                placeholder="Select departments"
+                searchPlaceholder="Search departments..."
                 className="w-full"
                 disabled={loadingDropdowns}
               />
@@ -949,7 +1160,7 @@ export default function ProductionEditDialog({
             <div className="space-y-2">
               <label className="mb-2 block text-sm font-medium">
                 Select Staff{" "}
-                <span className="text-destructive">*</span>
+                {/* <span className="text-destructive">*</span> */}
               </label>
 
               <MultiSelect
@@ -958,10 +1169,10 @@ export default function ProductionEditDialog({
                 onValueChange={handleStaffChange}
                 placeholder={
                   form.departmentIds.length
-                    ? "Select Staff"
-                    : "Select Department First"
+                    ? "Select staff"
+                    : "Select department first"
                 }
-                searchPlaceholder="Search Staff..."
+                searchPlaceholder="Search staff..."
                 emptyMessage="No staff found in selected departments."
                 className="w-full"
                 disabled={
@@ -978,41 +1189,11 @@ export default function ProductionEditDialog({
               )}
             </div>
 
-            {/* MACHINE */}
-            <SearchableDropdown
-              label="Select Machine"
-              placeholder="Select Machine"
-              searchPlaceholder="Search Machine..."
-              value={form.machineId}
-              options={machines}
-              getOptionId={(option) => option.id}
-              getOptionLabel={(option) =>
-                `${option.machineName || ""} (${option.machineCode || ""})`
-              }
-              onChange={(value) => handleChange("machineId", value)}
-              loading={loadingDropdowns}
-              error={errors.machineId}
-            />
-
-            {/* ITEM */}
-            <SearchableDropdown
-              label="Item"
-              placeholder="Select Item"
-              searchPlaceholder="Search Item..."
-              value={form.itemId}
-              options={items}
-              getOptionId={getItemId}
-              getOptionLabel={getItemName}
-              onChange={handleItemChange}
-              loading={loadingDropdowns}
-              disabled={items.length === 0}
-              error={errors.itemId}
-            />
-
             {/* PRODUCTION QUANTITY WITH UNIT LABEL INSIDE INPUT */}
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Production Quantity
+                Production Quantity{" "}
+                <span className="text-destructive">*</span>
               </label>
 
               <div className="relative">
@@ -1021,13 +1202,11 @@ export default function ProductionEditDialog({
                   min="0"
                   step="any"
                   value={form.productionQuantity}
-                  placeholder="Enter Production Quantity"
+                  placeholder="Enter production quantity"
                   onChange={(event) =>
                     handleChange("productionQuantity", event.target.value)
                   }
-                  aria-invalid={!!errors.productionQuantity}
-                  className={`${errors.productionQuantity ? "border-destructive" : ""
-                    } ${unitLabel ? "pr-36" : ""}`}
+                  className={unitLabel ? "pr-36" : ""}
                 />
 
                 {unitLabel && (
@@ -1050,13 +1229,13 @@ export default function ProductionEditDialog({
 
               <Textarea
                 value={form.remarks}
-                placeholder="Enter Remarks"
+                placeholder="Enter remarks"
                 rows={3}
                 onChange={(event) => handleChange("remarks", event.target.value)}
               />
             </div>
-            {/* CUSTOM FIELDS */}
 
+            {/* CUSTOM FIELDS */}
             <div className="space-y-4 border-t pt-5">
               <div>
                 <h3 className="text-base font-semibold">Custom Fields</h3>
@@ -1069,16 +1248,14 @@ export default function ProductionEditDialog({
               <ProductionCustomFields
                 moduleKey="production"
                 moduleField="production"
+                layout="default"
                 values={customFields}
                 onChange={setCustomFields}
-                onFieldsLoaded={(loadedFields) => {
-                  setCustomFieldDefinitions(loadedFields);
-                  setCustomFieldsReady(true);
-                }}
+                onFieldsLoaded={setCustomFieldDefinitions}
               />
             </div>
           </DialogBody>
-        </ScrollArea>
+        {/* </ScrollArea> */}
 
         <DialogFooter className="gap-2">
           <Button

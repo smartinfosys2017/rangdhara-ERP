@@ -1095,6 +1095,7 @@ export async function POST(request) {
       roleIdsJson,
       permissions,
       departmentIdsJson,
+      positionId,
     } = body;
 
     /*
@@ -1380,6 +1381,7 @@ export async function POST(request) {
 
           defaultLanguage: nullableString(defaultLanguage),
           direction: nullableString(direction),
+          positionId: nullableString(positionId),
           timezone: nullableString(timezone),
 
           emailSignature: nullableString(emailSignature),
@@ -1604,6 +1606,7 @@ export async function PATCH(request) {
       skype,
       defaultLanguage,
       direction,
+      positionId,
       timezone,
       emailSignature,
       sendWelcomeEmail,
@@ -1885,6 +1888,10 @@ export async function PATCH(request) {
 
     if (direction !== undefined) {
       updateData.direction = nullableString(direction);
+    }
+
+    if (positionId !== undefined) {
+      updateData.positionId = nullableString(positionId);
     }
 
     if (timezone !== undefined) {

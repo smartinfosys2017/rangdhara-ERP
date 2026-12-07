@@ -2,6 +2,7 @@
 
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
+import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/sendemail";
@@ -22,21 +23,13 @@ function escapeHtml(value) {
         .replace(/'/g, "&#039;");
 }
 
-function formatDateTime(value) {
-    if (!value) return "";
-
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-IN");
-}
-
 function formatDate(value) {
-    if (!value) return "";
+    if (!value) return "-";
 
     const date = new Date(value);
 
     return Number.isNaN(date.getTime())
-        ? ""
+        ? "-"
         : date.toLocaleDateString("en-IN", {
             day: "2-digit",
             month: "short",
@@ -74,11 +67,93 @@ function normalizeRecipients(input) {
     ];
 }
 
-const getShiftName = (item) => item?.shift?.name || "";
-const getMachineName = (item) => item?.machine?.machineName || "";
-const getMachineCode = (item) => item?.machine?.machineCode || "";
-const getItemName = (item) => item?.item?.ItemName || "";
-// Change these to match your schema.prisma (what the Production table stores)
+// Same output as the list page (shift, machine, item, unit).
+const getShiftName = (item) => item?.shift?.name || "-";
+const getMachineName = (item) => item?.machine?.machineName || "-";
+const getMachineCode = (item) => item?.machine?.machineCode || "-";
+const getItemName = (item) => item?.item?.ItemName || "-";
+
+// ---------------------------------------------------
+// CUSTOM FIELDS (same helpers as the list page)
+// ---------------------------------------------------
+
+const parseCustomFields = (value) => {
+    if (!value) return {};
+
+    if (typeof value === "string") {
+        try {
+            const parsed = JSON.parse(value);
+
+            return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                ? parsed
+                : {};
+        } catch {
+            return {};
+        }
+    }
+
+    return typeof value === "object" && !Array.isArray(value) ? value : {};
+};
+
+const formatCustomFieldLabel = (key) =>
+    String(key)
+        .replace(/([A-Z])/g, " $1")
+        .replace(/[_-]/g, " ")
+        .replace(/\b\w/g, (char) => char.toUpperCase());
+
+const formatCustomFieldValue = (value) => {
+    if (value === null || value === undefined || value === "") return "-";
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (Array.isArray(value)) return value.join(", ");
+    if (typeof value === "object") return JSON.stringify(value);
+
+    return String(value);
+};
+
+const getCustomFieldKeys = (items) => {
+    const keys = new Set();
+
+    items.forEach((item) =>
+        Object.keys(parseCustomFields(item.customFields)).forEach((key) =>
+            keys.add(key),
+        ),
+    );
+
+    return [...keys];
+};
+
+// ---------------------------------------------------
+// ID TYPE HELPERS (department / staff ids can be text or number)
+// ---------------------------------------------------
+
+const getDataModelModels = () => {
+    if (Prisma?.dmmf?.datamodel?.models) return Prisma.dmmf.datamodel.models;
+
+    const runtime = prisma._runtimeDataModel?.models;
+
+    return runtime
+        ? Object.entries(runtime).map(([name, model]) => ({
+            name,
+            fields: model.fields,
+        }))
+        : [];
+};
+
+const getModelIdType = (modelName) =>
+    getDataModelModels()
+        .find((model) => model.name.toLowerCase() === modelName.toLowerCase())
+        ?.fields?.find((field) => field.isId)?.type || "String";
+
+const castId = (value, type) => {
+    if (type === "Int" || type === "Float") return Number(value);
+    if (type === "BigInt") return BigInt(value);
+    return value;
+};
+
+// ---------------------------------------------------
+// USER NAMES
+// ---------------------------------------------------
+
 const CREATED_BY_FIELD = "createby";
 const UPDATED_BY_FIELD = "updateby";
 
@@ -111,6 +186,135 @@ async function buildUserNameMap(records) {
 
     return new Map(users.map((u) => [String(u.id), getUserDisplayName(u)]));
 }
+
+// ---------------------------------------------------
+// DEPARTMENT, STAFF AND UNIT NAMES
+// ---------------------------------------------------
+
+async function buildLookups(records) {
+    const collect = (getValues) => [
+        ...new Set(records.flatMap(getValues).filter(Boolean).map(String)),
+    ];
+
+    const departmentIds = collect((r) => r.departmentIds || []);
+    const staffIds = collect((r) => r.staffIds || []);
+    const unitIds = collect((r) => [r.item?.Unitid]);
+
+    const departmentType = getModelIdType("Department");
+    const staffType = getModelIdType("StaffUser");
+
+    const [departments, staff, units] = await Promise.all([
+        departmentIds.length
+            ? prisma.department.findMany({
+                where: {
+                    id: { in: departmentIds.map((id) => castId(id, departmentType)) },
+                },
+            })
+            : [],
+
+        staffIds.length
+            ? prisma.staffUser.findMany({
+                where: {
+                    id: { in: staffIds.map((id) => castId(id, staffType)) },
+                },
+                select: { id: true, firstName: true, lastName: true, email: true },
+            })
+            : [],
+
+        unitIds.length
+            ? prisma.unit.findMany({
+                where: { id: { in: unitIds } },
+                select: { id: true, unitName: true, abbreviation: true },
+            })
+            : [],
+    ]);
+
+    return {
+        departmentMap: new Map(
+            departments.map((department) => [
+                String(department.id),
+                department.name ||
+                department.departmentName ||
+                `Department #${department.id}`,
+            ]),
+        ),
+
+        staffMap: new Map(
+            staff.map((person) => [
+                String(person.id),
+                `${person.firstName || ""} ${person.lastName || ""}`.trim() ||
+                person.email ||
+                `Staff #${person.id}`,
+            ]),
+        ),
+
+        unitMap: new Map(units.map((unit) => [String(unit.id), unit])),
+    };
+}
+
+// ---------------------------------------------------
+// SEARCH HELPERS (same as the list page)
+// ---------------------------------------------------
+
+// Ids of productions whose customFields contain the keyword.
+async function findCustomFieldMatchIds(keyword) {
+    try {
+        const rows = await prisma.$queryRaw`
+            SELECT DISTINCT
+                p."id"::text AS "id"
+            FROM public.production AS p
+            CROSS JOIN LATERAL jsonb_path_query(
+                p."customFields"::jsonb,
+                '$.**'
+            ) AS json_value(value)
+            WHERE
+                p."deletedAt" IS NULL
+                AND p."customFields" IS NOT NULL
+                AND jsonb_typeof(json_value.value) IN (
+                    'string',
+                    'number',
+                    'boolean'
+                )
+                AND (json_value.value #>> '{}')
+                    ILIKE ${`%${keyword}%`}
+        `;
+
+        return rows.map((row) => row.id);
+    } catch (error) {
+        console.error("[PRODUCTION_EMAIL_REPORT] custom field search:", error.message);
+
+        return [];
+    }
+}
+
+// Ids of departments and staff whose name matches the keyword.
+async function findDepartmentStaffMatchIds(keyword) {
+    const contains = { contains: keyword, mode: "insensitive" };
+
+    const [departments, staff] = await Promise.all([
+        prisma.department
+            .findMany({ where: { name: contains }, select: { id: true } })
+            .catch(() => []),
+        prisma.staffUser
+            .findMany({
+                where: {
+                    OR: [
+                        { firstName: contains },
+                        { lastName: contains },
+                        { email: contains },
+                    ],
+                },
+                select: { id: true },
+            })
+            .catch(() => []),
+    ]);
+
+    return {
+        departmentIds: departments.map((item) => String(item.id)),
+        staffIds: staff.map((item) => String(item.id)),
+    };
+}
+
 // ---------------------------------------------------
 // POST
 // ---------------------------------------------------
@@ -182,9 +386,7 @@ export async function POST(request) {
 
         if (
             !Array.isArray(selectedIds) ||
-            selectedIds.some(
-                (id) => id === null || id === undefined || typeof id !== "string",
-            )
+            selectedIds.some((id) => typeof id !== "string")
         ) {
             return NextResponse.json(
                 {
@@ -211,6 +413,9 @@ export async function POST(request) {
         const status = String(filters?.status ?? "all")
             .trim()
             .toLowerCase();
+
+        const createdBy = String(filters?.createdBy ?? "").trim();
+        const updatedBy = String(filters?.updatedBy ?? "").trim();
 
         const createdFrom = parseDate(filters?.createdFrom, "createdFrom");
         const createdTo = endOfDateExclusive(filters?.createdTo, "createdTo");
@@ -246,22 +451,29 @@ export async function POST(request) {
             deletedAt: null,
         };
 
-        // Same search fields as the list page: item name, machine name, remarks
+        // Same search as the list page: production fields, item, machine,
+        // shift, custom fields, department names and staff names.
         if (query) {
+            const [customFieldIds, matches] = await Promise.all([
+                findCustomFieldMatchIds(query),
+                findDepartmentStaffMatchIds(query),
+            ]);
+
+            const contains = { contains: query, mode: "insensitive" };
+
             where.OR = [
-                {
-                    item: {
-                        ItemName: { contains: query, mode: "insensitive" },
-                    },
-                },
-                {
-                    machine: {
-                        machineName: { contains: query, mode: "insensitive" },
-                    },
-                },
-                {
-                    remarks: { contains: query, mode: "insensitive" },
-                },
+                { remarks: contains },
+                { item: { is: { ItemName: contains } } },
+                { item: { is: { SKU: contains } } },
+                { machine: { is: { machineName: contains } } },
+                { shift: { is: { name: contains } } },
+                ...(customFieldIds.length ? [{ id: { in: customFieldIds } }] : []),
+                ...(matches.departmentIds.length
+                    ? [{ departmentIds: { hasSome: matches.departmentIds } }]
+                    : []),
+                ...(matches.staffIds.length
+                    ? [{ staffIds: { hasSome: matches.staffIds } }]
+                    : []),
             ];
         }
 
@@ -274,6 +486,9 @@ export async function POST(request) {
         if (selectedIds.length > 0) {
             where.id = { in: selectedIds };
         }
+
+        if (createdBy) where[CREATED_BY_FIELD] = createdBy;
+        if (updatedBy) where[UPDATED_BY_FIELD] = updatedBy;
 
         if (createdFrom || createdTo) {
             where.createdAt = {};
@@ -288,16 +503,13 @@ export async function POST(request) {
         }
 
         // 5. Fetch productions
-        // NOTE: adjust model name / relation names to match your schema.prisma
-        const productions = await prisma.Production.findMany({
+        const productions = await prisma.production.findMany({
             where,
-            orderBy: {
-                createdAt: "desc",
-            },
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }],
             include: {
                 shift: { select: { name: true } },
                 machine: { select: { machineName: true, machineCode: true } },
-                item: { select: { ItemName: true, SKU: true } },
+                item: { select: { ItemName: true, SKU: true, Unitid: true } },
             },
         });
 
@@ -310,49 +522,90 @@ export async function POST(request) {
                 { status: 404 },
             );
         }
-        const userNames = await buildUserNameMap(productions);
+
+        const [userNames, lookups] = await Promise.all([
+            buildUserNameMap(productions),
+            buildLookups(productions),
+        ]);
 
         const resolveUser = (value) =>
-            value ? userNames.get(String(value)) || String(value) : "";
+            value ? userNames.get(String(value)) || String(value) : "-";
 
-        // 6. Generate Excel attachment
+        const getDepartmentNames = (item) => {
+            const names = (item.departmentIds || [])
+                .map((id) => lookups.departmentMap.get(String(id)))
+                .filter(Boolean);
+
+            return names.length ? names.join(", ") : "-";
+        };
+
+        const getStaffNames = (item) => {
+            const names = (item.staffIds || [])
+                .map((id) => lookups.staffMap.get(String(id)))
+                .filter(Boolean);
+
+            return names.length ? names.join(", ") : "-";
+        };
+
+        const getUnitAbbreviation = (item) =>
+            lookups.unitMap.get(String(item.item?.Unitid))?.abbreviation || "";
+
+        // 6. Generate Excel attachment (same columns as the list page export)
         let attachments = [];
         let fileName = null;
 
         if (attachExcel) {
-            const rows = productions.map((item) => ({
-                ID: item.id,
-                "Production Date": formatDate(item.productionDate),
-                Shift: getShiftName(item),
-                "Machine Name": getMachineName(item),
-                "Machine Code": getMachineCode(item),
-                "Item Name": getItemName(item),
-                "Production Quantity": item.productionQuantity ?? "",
-                Remarks: item.remarks ?? "",
-                Status: item.status ? "Active" : "Inactive",
-                "Created Date": formatDateTime(item.createdAt),
-                "Created By": resolveUser(item[CREATED_BY_FIELD]),
-                "Updated Date": formatDateTime(item.updatedAt),
-                "Updated By": resolveUser(item[UPDATED_BY_FIELD]),
-            }));
+            const customKeys = getCustomFieldKeys(productions);
 
+            const rows = productions.map((item) => {
+                const customFields = parseCustomFields(item.customFields);
+
+                const customFieldColumns = Object.fromEntries(
+                    customKeys.map((key) => [
+                        formatCustomFieldLabel(key),
+                        formatCustomFieldValue(customFields[key]),
+                    ]),
+                );
+
+                return {
+                    // ID: item.id,
+                    "Production Date": formatDate(item.productionDate),
+                    Shift: getShiftName(item),
+                    "Machine": getMachineName(item),
+                    // "Machine Code": getMachineCode(item),
+                    "Item": getItemName(item),
+                    "Production Quantity": item.productionQuantity + " " + getUnitAbbreviation(item) ?? "",
+                    // Unit: getUnitAbbreviation(item) || "-",
+                    Department: getDepartmentNames(item),
+                    Staff: getStaffNames(item),
+                    Remarks: item.remarks ?? "",
+
+                    // All custom field columns have a separate prefix
+                    ...customFieldColumns,
+
+                    Status: item.status ? "Active" : "Inactive",
+                    "Created Date": formatDate(item.createdAt),
+                    "Created By": resolveUser(item[CREATED_BY_FIELD]),
+                    "Updated Date": formatDate(item.updatedAt),
+                    "Updated By": resolveUser(item[UPDATED_BY_FIELD]),
+                };
+            });
+
+            // Create worksheet only after final row data is logged.
             const worksheet = XLSX.utils.json_to_sheet(rows);
 
-            worksheet["!cols"] = [
-                { wch: 38 }, // ID
-                { wch: 16 }, // Production Date
-                { wch: 18 }, // Shift
-                { wch: 24 }, // Machine Name
-                { wch: 16 }, // Machine Code
-                { wch: 28 }, // Item Name
-                { wch: 20 }, // Production Quantity
-                { wch: 32 }, // Remarks
-                { wch: 12 }, // Status
-                { wch: 22 }, // Created Date
-                { wch: 20 }, // Created By
-                { wch: 22 }, // Updated Date
-                { wch: 20 }, // Updated By
-            ];
+            const headers = Object.keys(rows[0] || {});
+
+            worksheet["!cols"] = headers.map((header) => ({
+                wch: Math.min(
+                    40,
+                    Math.max(
+                        12,
+                        header.length + 2,
+                        ...rows.map((row) => String(row[header] ?? "").length + 2),
+                    ),
+                ),
+            }));
 
             const workbook = XLSX.utils.book_new();
 

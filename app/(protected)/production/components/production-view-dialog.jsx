@@ -9,6 +9,7 @@ import {
   Package,
   User,
   XCircle,
+  Settings2,
 } from "lucide-react";
 
 import {
@@ -52,6 +53,59 @@ const formatValue = (value) => {
   return String(value);
 };
 
+const parseCustomFields = (value) => {
+  if (!value) return {};
+
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch {
+      return {};
+    }
+  }
+
+  return typeof value === "object" && !Array.isArray(value) ? value : {};
+};
+
+const formatCustomFieldValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "-";
+
+    return value
+      .map((entry) => {
+        if (entry === null || entry === undefined) return "";
+
+        return typeof entry === "object"
+          ? JSON.stringify(entry)
+          : String(entry);
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+
+  return String(value);
+};
+
 // =======================================================
 // COMPONENT
 // =======================================================
@@ -60,7 +114,11 @@ export default function ProductionViewDialog({ open, closeDialog, item }) {
   if (!item) {
     return null;
   }
+  const customFields = parseCustomFields(
+    item.custom_field_values || item.customFields,
+  );
 
+  const hasCustomFields = Object.keys(customFields).length > 0;
   const machineCode = item.machine?.machineCode || item.machineCode;
   const itemSku = item.item?.SKU || item.itemSKU;
   const unitAbbreviation =
@@ -157,6 +215,30 @@ export default function ProductionViewDialog({ open, closeDialog, item }) {
               </p>
             </div>
 
+            {/* DEPARTMENT */}
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <User className="h-4 w-4" />
+                Department
+              </div>
+
+              <p className="text-sm">
+                {item.departmentNames?.length ? item.departmentNames.join(", ") : "-"}
+              </p>
+            </div>
+
+            {/* STAFF */}
+            <div className="rounded-lg border p-4">
+              <div className="mb-2 flex items-center gap-2 font-semibold">
+                <User className="h-4 w-4" />
+                Staff
+              </div>
+
+              <p className="break-words text-sm">
+                {item.staffNames?.length ? item.staffNames.join(", ") : "-"}
+              </p>
+            </div>
+
             {/* REMARKS */}
             <div className="rounded-lg border p-4">
               <div className="mb-2 flex items-center gap-2 font-semibold">
@@ -182,6 +264,40 @@ export default function ProductionViewDialog({ open, closeDialog, item }) {
 
               <p className="text-sm">{item.status ? "Active" : "Inactive"}</p>
             </div>
+
+            {hasCustomFields && (
+              <div className="rounded-lg border mt-3 mb-3">
+                <div className="flex items-center gap-2 border-b p-4 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2">
+                  {Object.entries(customFields).map(([key, value]) => (
+                    <div key={key} className="rounded-lg border bg-muted/30 p-4">
+                      <div className="mb-2 text-sm font-medium">{key}</div>
+
+                      <div className="break-words text-sm text-muted-foreground">
+                        {formatCustomFieldValue(value)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!hasCustomFields && (
+              <div className="rounded-lg border p-4">
+                <div className="mb-2 flex items-center gap-2 font-semibold">
+                  <Settings2 className="h-4 w-4" />
+                  Custom Fields
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                  No custom fields available.
+                </p>
+              </div>
+            )}
 
             {/* CREATED AND UPDATED DATES */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

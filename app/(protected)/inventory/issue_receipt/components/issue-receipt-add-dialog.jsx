@@ -1081,19 +1081,25 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
     }
   };
 
-  const resetState = () => {
+  const resetState = (clearDropdowns = true) => {
     setForm(getInitialForm());
     setErrors({});
-    setGroups([]);
-    setTransactions([]);
-    setProductTypes([]);
-    setUnits([]);
+
+    if (clearDropdowns) {
+      setGroups([]);
+      setTransactions([]);
+      setProductTypes([]);
+      setUnits([]);
+    }
+
     setStaffUsers([]);
     setSelectedItem(null);
     setSelectedGroups([]);
     setSelectedRole("all");
     setActiveTab("inward");
     setGroupDropdownOpen(false);
+    setGroupSearch("");
+    setCustomFields({});
   };
 
   // Reset and load when the dialog opens
@@ -1425,8 +1431,10 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
       );
 
       onSuccess?.(result.data);
-      resetState();
-      closeDialog?.();
+      resetState(false);
+      // Reload dropdown data from API
+      await loadDropdowns();
+      //closeDialog?.();
     } catch (error) {
       console.error("CREATE STOCK MOVEMENT ERROR:", error);
       showErrorToast(error.message || "Failed to create stock movement.");
@@ -1848,7 +1856,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
 
                 <div className="space-y-2">
                   <Label>
-                    Receipt Form User Role <span className="text-destructive">*</span>
+                    Receipt From User Role <span className="text-destructive">*</span>
                   </Label>
 
                   <SelectSearch
@@ -1871,7 +1879,7 @@ export default function IssueReceiptAddDialog({ open, closeDialog, onSuccess }) 
 
                 <div className="space-y-2">
                   <Label>
-                    Receipt Form User <span className="text-destructive">*</span>
+                    Receipt From User <span className="text-destructive">*</span>
                   </Label>
 
                   <SelectSearch

@@ -731,7 +731,7 @@ export default function ItemRateAddDialog({
       onSuccess?.(result.data);
 
       resetForm();
-      closeDialog?.();
+      //closeDialog?.();
     } catch (error) {
       console.error("CREATE ITEM RATE ERROR:", error);
 
@@ -750,7 +750,7 @@ export default function ItemRateAddDialog({
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!value && !loading) { closeDialog?.(); } }} >
-      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden  px-4 sm:px-6 md:px-10 " variant="fullscreen">
+      <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0  overflow-y-auto  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
         <DialogHeader>
           <DialogTitle>Add Item Rate</DialogTitle>
@@ -760,7 +760,7 @@ export default function ItemRateAddDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
+        
           <DialogBody className="space-y-6">
 
             {/* ITEM GROUP MULTISELECT */}
@@ -1022,7 +1022,7 @@ export default function ItemRateAddDialog({
             )}
 
           </DialogBody>
-        </ScrollArea>
+       
 
         <DialogFooter className="gap-2">
           <Button

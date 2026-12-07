@@ -14,24 +14,105 @@ import { getAuthenticatedUser } from "@/lib/auth-user";
 const fail = (message, status = 400) =>
   NextResponse.json({ success: false, message }, { status });
 
+const unauthorized = () => fail("Unauthorized. Please log in again.", 401);
+
 const getClientIp = (request) =>
   request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
 
 const isValidId = (value) =>
   typeof value === "string" && value.trim().length > 0;
 
-// ======================================================
-// DEPARTMENT / STAFF HELPERS
-// ======================================================
+// Date-only value (YYYY-MM-DD) used by the list filters.
+const validDate = (value) => {
+  if (!value) return null;
 
-const lowerFirst = (value) => value.charAt(0).toLowerCase() + value.slice(1);
+  const date = new Date(`${value}T00:00:00.000Z`);
 
-// Converts an id from the URL / request to the column type.
-const castId = (value, type) => {
-  if (type === "Int" || type === "Float") return Number(value);
-  if (type === "BigInt") return BigInt(value);
-  return value;
+  return Number.isNaN(date.getTime()) ? null : date;
 };
+
+// Any date / date-time value used by the form.
+const parseDate = (value) => {
+  if (!value) return null;
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const parseProductionDate = (value) => {
+  if (!value) return null;
+
+  const dateString =
+    typeof value === "string"
+      ? value.slice(0, 10)
+      : null;
+
+  if (!dateString || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+    return null;
+  }
+
+  const [year, month, day] = dateString.split("-").map(Number);
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return date;
+};
+
+const getDateRange = (from, to) => {
+  const start = validDate(from);
+  const end = validDate(to);
+
+  if ((from && !start) || (to && !end)) {
+    return { error: "Invalid date filter." };
+  }
+
+  if (start && end && start > end) {
+    return {
+      error: "The From date cannot be after the To date.",
+    };
+  }
+
+  return {
+    range:
+      start || end
+        ? {
+          ...(start ? { gte: start } : {}),
+          ...(end
+            ? {
+              lt: new Date(end.getTime() + 24 * 60 * 60 * 1000),
+            }
+            : {}),
+        }
+        : undefined,
+  };
+};
+
+const validateQuantity = (value) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+// Same rule as the location route: customFields must be a plain object.
+const isValidCustomFields = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const CUSTOM_FIELDS_ERROR = "customFields must be a valid object.";
+
+// Reads ids from { ids: [] } or { id }, unique and trimmed.
+const getBodyIds = (body) => [
+  ...new Set(
+    (Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [])
+      .filter((id) => id !== null && id !== undefined && String(id).trim())
+      .map(String),
+  ),
+];
 
 // Returns a unique list of trimmed text ids, or null if not an array.
 const normalizeIdList = (value) => {
@@ -47,6 +128,19 @@ const normalizeIdList = (value) => {
   ];
 };
 
+// ======================================================
+// DEPARTMENT / STAFF HELPERS
+// ======================================================
+
+const lowerFirst = (value) => value.charAt(0).toLowerCase() + value.slice(1);
+
+// Converts an id from the URL / request to the column type.
+const castId = (value, type) => {
+  if (type === "Int" || type === "Float") return Number(value);
+  if (type === "BigInt") return BigInt(value);
+  return value;
+};
+
 const getDataModelModels = () => {
   if (Prisma?.dmmf?.datamodel?.models) return Prisma.dmmf.datamodel.models;
 
@@ -55,16 +149,25 @@ const getDataModelModels = () => {
   return runtime
     ? Object.entries(runtime).map(([name, model]) => ({
       name,
+      dbName: model.dbName,
       fields: model.fields,
     }))
     : [];
 };
 
-// Finds how staff are linked to departments by reading the Prisma
-// models, so no model name has to be hardcoded. Checked in order:
-//   1. StaffUser has a relation field to Department (one or many)
-//   2. StaffUser has a department column (single value or list)
-//   3. A separate link model points to both StaffUser and Department
+const getModelIdType = (modelName) =>
+  getDataModelModels()
+    .find((model) => model.name.toLowerCase() === modelName.toLowerCase())
+    ?.fields?.find((field) => field.isId)?.type || "String";
+
+// Real database table name of a Prisma model (respects @@map).
+const getTableName = (modelName) => {
+  const model = getDataModelModels().find(
+    (item) => item.name.toLowerCase() === modelName.toLowerCase(),
+  );
+
+  return model?.dbName || model?.name || modelName;
+};
 const findStaffDepartmentLink = () => {
   const models = getDataModelModels();
 
@@ -148,14 +251,10 @@ const findStaffDepartmentLink = () => {
   return null;
 };
 
+// The link never changes while the server runs, so it is found once.
 let cachedLink;
 const getStaffDepartmentLink = () =>
   (cachedLink ??= findStaffDepartmentLink());
-
-const getStaffIdType = () =>
-  getDataModelModels()
-    .find((model) => /^staffuser$/i.test(model.name))
-    ?.fields?.find((field) => field.isId)?.type || "String";
 
 // Returns a Prisma `where` for staff in the given departments, or null.
 const buildStaffDepartmentWhere = async (departmentIds) => {
@@ -192,81 +291,29 @@ const buildStaffDepartmentWhere = async (departmentIds) => {
   return { [link.field]: link.isList ? { hasSome: ids } : { in: ids } };
 };
 
-const validateStaff = async (staffIds, departmentIds) => {
-  const staffWhere = await buildStaffDepartmentWhere(departmentIds);
+// Returns an error message, or null when every staff member
+// belongs to one of the selected departments.
+// const validateStaff = async (staffIds, departmentIds) => {
+//   const staffWhere = await buildStaffDepartmentWhere(departmentIds);
 
-  if (!staffWhere) return "Could not verify staff departments.";
+//   if (!staffWhere) return "Could not verify staff departments.";
 
-  const staffIdType = getStaffIdType();
+//   const staffIdType = getModelIdType("StaffUser");
 
-  const count = await prisma.staffUser.count({
-    where: {
-      AND: [
-        staffWhere,
-        { id: { in: staffIds.map((id) => castId(id, staffIdType)) } },
-      ],
-      isTrashed: false,
-    },
-  });
+//   const count = await prisma.staffUser.count({
+//     where: {
+//       AND: [
+//         staffWhere,
+//         { id: { in: staffIds.map((id) => castId(id, staffIdType)) } },
+//       ],
+//       isTrashed: false,
+//     },
+//   });
 
-  return count === staffIds.length
-    ? null
-    : "One or more selected staff members are not in the selected departments.";
-};
-
-const parseDate = (value) => {
-  if (!value) return null;
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const validDate = (value) => {
-  if (!value) return null;
-
-  const date = new Date(`${value}T00:00:00.000Z`);
-
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const validateQuantity = (value) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0;
-
-// Same rule as the location route: customFields must be a plain object.
-const isValidCustomFields = (value) =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
-const CUSTOM_FIELDS_ERROR = "customFields must be a valid object.";
-
-const getDateRange = (from, to) => {
-  const start = validDate(from);
-  const end = validDate(to);
-
-  if ((from && !start) || (to && !end)) {
-    return { error: "Invalid date filter." };
-  }
-
-  if (start && end && start > end) {
-    return {
-      error: "The From date cannot be after the To date.",
-    };
-  }
-
-  return {
-    range:
-      start || end
-        ? {
-          ...(start ? { gte: start } : {}),
-          ...(end
-            ? {
-              lt: new Date(end.getTime() + 24 * 60 * 60 * 1000),
-            }
-            : {}),
-        }
-        : undefined,
-  };
-};
+//   return count === staffIds.length
+//     ? null
+//     : "One or more selected staff members are not in the selected departments.";
+// };
 
 // ======================================================
 // PRODUCTION DATE RANGE AND DUPLICATE CHECK
@@ -311,18 +358,18 @@ const findDuplicateProduction = async ({
       },
       ...(excludeId ? { id: { not: String(excludeId) } } : {}),
     },
-    select: {
-      id: true,
-    },
+    select: { id: true },
   });
 };
 
 // ======================================================
 // FILTERS
+// The text search (query / search) is built in GET because
+// it also needs customFields, department and staff matches.
 // ======================================================
 
+
 const getProductionWhere = (searchParams) => {
-  const query = searchParams.get("query")?.trim() || "";
   const status = searchParams.get("status") || "all";
 
   const createdBy = searchParams.get("createdBy") || "";
@@ -331,6 +378,19 @@ const getProductionWhere = (searchParams) => {
   const shiftId = searchParams.get("shiftId") || "";
   const machineId = searchParams.get("machineId") || "";
   const itemId = searchParams.get("itemId") || "";
+
+  const departmentIds = (searchParams.get("departmentIds") || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+  const staffIds = (searchParams.get("staffIds") || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+  const quantityMin = searchParams.get("quantityMin");
+  const quantityMax = searchParams.get("quantityMax");
 
   const productionRange = getDateRange(
     searchParams.get("productionFrom"),
@@ -354,37 +414,36 @@ const getProductionWhere = (searchParams) => {
     };
   }
 
+  const minQuantity =
+    quantityMin !== null && quantityMin !== ""
+      ? Number(quantityMin)
+      : null;
+
+  const maxQuantity =
+    quantityMax !== null && quantityMax !== ""
+      ? Number(quantityMax)
+      : null;
+
+  if (
+    (minQuantity !== null && (!Number.isFinite(minQuantity) || minQuantity < 0)) ||
+    (maxQuantity !== null && (!Number.isFinite(maxQuantity) || maxQuantity < 0))
+  ) {
+    return { error: "Invalid quantity filter." };
+  }
+
+  if (
+    minQuantity !== null &&
+    maxQuantity !== null &&
+    minQuantity > maxQuantity
+  ) {
+    return {
+      error: "Minimum quantity cannot be greater than maximum quantity.",
+    };
+  }
+
   return {
     where: {
       deletedAt: null,
-
-      ...(query
-        ? {
-          OR: [
-            { remarks: { contains: query, mode: "insensitive" } },
-            {
-              item: {
-                is: { ItemName: { contains: query, mode: "insensitive" } },
-              },
-            },
-            {
-              item: {
-                is: { SKU: { contains: query, mode: "insensitive" } },
-              },
-            },
-            {
-              machine: {
-                is: { machineName: { contains: query, mode: "insensitive" } },
-              },
-            },
-            {
-              shift: {
-                is: { name: { contains: query, mode: "insensitive" } },
-              },
-            },
-          ],
-        }
-        : {}),
 
       ...(status === "active"
         ? { status: true }
@@ -396,19 +455,36 @@ const getProductionWhere = (searchParams) => {
       ...(machineId ? { machineId } : {}),
       ...(itemId ? { itemId } : {}),
 
+      ...(departmentIds.length
+        ? { departmentIds: { hasSome: departmentIds } }
+        : {}),
+
+      ...(staffIds.length
+        ? { staffIds: { hasSome: staffIds } }
+        : {}),
+
       ...(productionRange.range
         ? { productionDate: productionRange.range }
         : {}),
 
       ...(createdRange.range ? { createdAt: createdRange.range } : {}),
-
       ...(updatedRange.range ? { updatedAt: updatedRange.range } : {}),
 
       ...(createdBy ? { createby: createdBy } : {}),
       ...(updatedBy ? { updateby: updatedBy } : {}),
+
+      ...(minQuantity !== null || maxQuantity !== null
+        ? {
+          productionQuantity: {
+            ...(minQuantity !== null ? { gte: minQuantity } : {}),
+            ...(maxQuantity !== null ? { lte: maxQuantity } : {}),
+          },
+        }
+        : {}),
     },
   };
 };
+
 
 // ======================================================
 // SORTING
@@ -438,7 +514,7 @@ const getOrderBy = (sort, dir) => {
         return { [sort]: dir };
 
       default:
-        return { createdAt: dir };
+        return { productionDate: dir };
     }
   })();
 
@@ -498,60 +574,106 @@ const productionSelect = {
 };
 
 // ======================================================
-// ATTACH UNIT DETAILS
-// The unit is added to item.unit and also to the top-level
-// unit field, which the list, view and copy dialogs read.
+// ATTACH EXTRA DETAILS (ONE PASS)
+// Accepts one production or a list and adds:
+//   - unit (also on item.unit)
+//   - departmentNames and staffNames
+//   - createdByName and updatedByName
+// All lookups run together in a single Promise.all.
 // ======================================================
 
-const attachItemUnit = async (productions) => {
-  const isArray = Array.isArray(productions);
+const enrichProductions = async (input) => {
+  const isArray = Array.isArray(input);
+  const records = isArray ? input : input ? [input] : [];
 
-  const records = isArray
-    ? productions
-    : productions
-      ? [productions]
-      : [];
+  if (!records.length) return isArray ? [] : null;
 
-  if (!records.length) {
-    return isArray ? [] : null;
-  }
-
-  const unitIds = [
-    ...new Set(
-      records
-        .map((production) => production.item?.Unitid)
-        .filter(Boolean)
-        .map(String),
-    ),
+  const collect = (getValues) => [
+    ...new Set(records.flatMap(getValues).filter(Boolean).map(String)),
   ];
 
-  const units = unitIds.length
-    ? await prisma.unit.findMany({
-      where: { id: { in: unitIds } },
-      select: {
-        id: true,
-        unitName: true,
-        abbreviation: true,
-      },
-    })
-    : [];
+  const unitIds = collect((record) => [record.item?.Unitid]);
+  const departmentIds = collect((record) => record.departmentIds || []);
+  const staffIds = collect((record) => record.staffIds || []);
+  const userIds = collect((record) => [record.createby, record.updateby]);
+
+  const departmentType = getModelIdType("Department");
+  const staffType = getModelIdType("StaffUser");
+
+  const [units, departments, staff, users] = await Promise.all([
+    unitIds.length
+      ? prisma.unit.findMany({
+        where: { id: { in: unitIds } },
+        select: { id: true, unitName: true, abbreviation: true },
+      })
+      : [],
+
+    departmentIds.length
+      ? prisma.department.findMany({
+        where: {
+          id: { in: departmentIds.map((id) => castId(id, departmentType)) },
+        },
+      })
+      : [],
+
+    staffIds.length
+      ? prisma.staffUser.findMany({
+        where: {
+          id: { in: staffIds.map((id) => castId(id, staffType)) },
+        },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      })
+      : [],
+
+    userIds.length
+      ? prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, name: true },
+      })
+      : [],
+  ]);
 
   const unitMap = new Map(units.map((unit) => [String(unit.id), unit]));
 
-  const result = records.map((production) => {
-    if (!production.item) {
-      return { ...production, unit: null };
-    }
+  const departmentMap = new Map(
+    departments.map((department) => [
+      String(department.id),
+      department.name ||
+      department.departmentName ||
+      `Department #${department.id}`,
+    ]),
+  );
 
-    const unit = unitMap.get(String(production.item.Unitid)) || null;
+  const staffMap = new Map(
+    staff.map((person) => [
+      String(person.id),
+      `${person.firstName || ""} ${person.lastName || ""}`.trim() ||
+      person.email ||
+      `Staff #${person.id}`,
+    ]),
+  );
+
+  const userMap = new Map(
+    users.map((user) => [String(user.id), user.name || "-"]),
+  );
+
+  const result = records.map((record) => {
+    const unit = record.item
+      ? unitMap.get(String(record.item.Unitid)) || null
+      : null;
 
     return {
-      ...production,
+      ...record,
       unit,
-      item: {
-        ...production.item,
-        unit,
-      },
+      ...(record.item ? { item: { ...record.item, unit } } : {}),
+      departmentNames: (record.departmentIds || [])
+        .map((id) => departmentMap.get(String(id)))
+        .filter(Boolean),
+      staffNames: (record.staffIds || [])
+        .map((id) => staffMap.get(String(id)))
+        .filter(Boolean),
+      createdByName: userMap.get(String(record.createby)) || "-",
+      updatedByName: userMap.get(String(record.updateby)) || "-",
     };
   });
 
@@ -559,42 +681,73 @@ const attachItemUnit = async (productions) => {
 };
 
 // ======================================================
-// ATTACH CREATOR AND UPDATER NAMES
+// SEARCH HELPERS
 // ======================================================
 
-const attachUserNames = async (productions) => {
-  const userIds = [
-    ...new Set(
-      productions
-        .flatMap((item) => [item.createby, item.updateby])
-        .filter(Boolean)
-        .map(String),
-    ),
-  ];
+// Ids of productions whose customFields contain the keyword.
+// Same query as the location route. If it fails, the search
+// still works on the other fields.
+// const findCustomFieldMatchIds = async (keyword) => {
+//   try {
+//     const rows = await prisma.$queryRaw`
+//       SELECT DISTINCT
+//         p."id"::text AS "id"
+//       FROM public.production AS p
+//       CROSS JOIN LATERAL jsonb_path_query(
+//         p."customFields"::jsonb,
+//         '$.**'
+//       ) AS json_value(value)
+//       WHERE
+//         p."deletedAt" IS NULL
+//         AND p."customFields" IS NOT NULL
+//         AND jsonb_typeof(json_value.value) IN (
+//           'string',
+//           'number',
+//           'boolean'
+//         )
+//         AND (json_value.value #>> '{}')
+//           ILIKE ${`%${keyword}%`}
+//     `;
 
-  const users = userIds.length
-    ? await prisma.user.findMany({
-      where: { id: { in: userIds } },
-      select: {
-        id: true,
-        name: true,
-      },
-    })
-    : [];
+//     return rows.map((row) => row.id);
+//   } catch (error) {
+//     console.error("PRODUCTION CUSTOM FIELD SEARCH ERROR (ignored):", error.message);
 
-  const userMap = new Map(
-    users.map((user) => [String(user.id), user.name || "-"]),
-  );
+//     return [];
+//   }
+// };
 
-  return productions.map((item) => ({
-    ...item,
-    createdByName: userMap.get(String(item.createby)) || "-",
-    updatedByName: userMap.get(String(item.updateby)) || "-",
-  }));
-};
+// // Ids of departments and staff whose name matches the keyword.
+// const findDepartmentStaffMatchIds = async (keyword) => {
+//   const contains = { contains: keyword, mode: "insensitive" };
+
+//   const [departments, staff] = await Promise.all([
+//     prisma.department
+//       .findMany({ where: { name: contains }, select: { id: true } })
+//       .catch(() => []),
+//     prisma.staffUser
+//       .findMany({
+//         where: {
+//           OR: [
+//             { firstName: contains },
+//             { lastName: contains },
+//             { email: contains },
+//           ],
+//         },
+//         select: { id: true },
+//       })
+//       .catch(() => []),
+//   ]);
+
+//   return {
+//     departmentIds: departments.map((item) => String(item.id)),
+//     staffIds: staff.map((item) => String(item.id)),
+//   };
+// };
 
 // ======================================================
 // SYSTEM LOG
+// A logging problem must never fail the request.
 // ======================================================
 
 const safeLog = async (payload) => {
@@ -623,6 +776,21 @@ const logProduction = async ({ request, event, production, user }) => {
   });
 };
 
+// Logs many productions at once.
+const logProductionBatch = (request, user, productions, event, describe) =>
+  Promise.all(
+    productions.map((item) =>
+      safeLog({
+        event,
+        userId: String(user.id),
+        entityId: String(item.id),
+        entityType: "inventory.production",
+        description: describe(item.item?.ItemName || item.id),
+        ipAddress: getClientIp(request),
+      }),
+    ),
+  );
+
 // ======================================================
 // REFERENCE VALIDATION
 // ======================================================
@@ -647,37 +815,25 @@ const findActive = async (model, id) => {
   }
 };
 
+// Checks shift, machine and item together. `only` limits the check
+// to the fields that changed. Returns an error message or null.
 const validateReferences = async (
   { shiftId, machineId, itemId },
   only = null,
 ) => {
-  const shouldCheck = (field) => !only || only.includes(field);
+  const checks = [
+    ["shiftId", shiftId, prisma.shift, "Selected shift was not found or is inactive."],
+    ["machineId", machineId, prisma.machineMaster, "Selected machine was not found or is inactive."],
+    ["itemId", itemId, prisma.itemMaster, "Selected item was not found or is inactive."],
+  ].filter(([field, value]) => value && (!only || only.includes(field)));
 
-  if (
-    shiftId &&
-    shouldCheck("shiftId") &&
-    !(await findActive(prisma.shift, shiftId))
-  ) {
-    return "Selected shift was not found or is inactive.";
-  }
+  const results = await Promise.all(
+    checks.map(([, value, model]) => findActive(model, value)),
+  );
 
-  if (
-    machineId &&
-    shouldCheck("machineId") &&
-    !(await findActive(prisma.machineMaster, machineId))
-  ) {
-    return "Selected machine was not found or is inactive.";
-  }
+  const missingIndex = results.findIndex((result) => !result);
 
-  if (
-    itemId &&
-    shouldCheck("itemId") &&
-    !(await findActive(prisma.itemMaster, itemId))
-  ) {
-    return "Selected item was not found or is inactive.";
-  }
-
-  return null;
+  return missingIndex === -1 ? null : checks[missingIndex][3];
 };
 
 // Active shifts for the dropdown. Falls back to an unfiltered list if
@@ -699,7 +855,7 @@ const getShiftOptions = async () => {
 };
 
 // ======================================================
-// GET PRODUCTION LIST / DROPDOWNS / SINGLE / DUPLICATE CHECK
+// GET PRODUCTION LIST / DROPDOWNS / STAFF / SINGLE / DUPLICATE CHECK
 // ======================================================
 
 export async function GET(request) {
@@ -744,55 +900,132 @@ export async function GET(request) {
     // ---------------- DROPDOWNS ----------------
 
     if (type === "dropdowns") {
+      // 1. Fetch Item Groups enabled for Production
+      const productionGroups = await prisma.itemGroup.findMany({
+        where: {
+          isProduction: true,
+          status: true,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          groupName: true,
+        },
+      });
+
+      console.log("PRODUCTION GROUPS:", productionGroups);
+
+      const productionGroupIds = productionGroups.map(
+        (group) => group.id
+      );
+
+      console.log("PRODUCTION GROUP IDS:", productionGroupIds);
+
+      // 2. Fetch dropdown data
       const [items, machines, units, shifts] = await Promise.all([
+        // Items belonging to Production-enabled Item Groups
         prisma.itemMaster.findMany({
-          where: { deletedAt: null, status: true },
+          where: {
+            ItemGroupid: {
+              in: productionGroupIds,
+            },
+            status: true,
+            deletedAt: null,
+          },
           select: {
             id: true,
             ItemName: true,
             SKU: true,
             Unitid: true,
+            ItemGroupid: true,
+            Machineid: true,
           },
-          orderBy: { ItemName: "asc" },
+          orderBy: {
+            ItemName: "asc",
+          },
         }),
 
+        // Active machines
         prisma.machineMaster.findMany({
-          where: { deletedAt: null, status: true },
+          where: {
+            deletedAt: null,
+            status: true,
+          },
           select: {
             id: true,
             machineName: true,
             machineCode: true,
             machineNumber: true,
+            departmentIds: true,
+            staffIds: true,
+            itemDetails: {
+              where: {
+                deletedAt: null,
+              },
+              select: {
+                Selecteditem: true,
+                SelectedGroupName: true,
+                itemUnit: true,
+                itemQty: true,
+                itemdescription: true,
+              },
+              orderBy: {
+                createdAt: "asc",
+              },
+            },
           },
-          orderBy: { machineName: "asc" },
+          orderBy: {
+            machineName: "asc",
+          },
         }),
 
+        // Units
         prisma.unit.findMany({
-          where: { deletedAt: null },
+          where: {
+            deletedAt: null,
+          },
           select: {
             id: true,
             unitName: true,
             abbreviation: true,
           },
-          orderBy: { unitName: "asc" },
+          orderBy: {
+            unitName: "asc",
+          },
         }),
 
+        // Shifts
         getShiftOptions(),
       ]);
 
-      const unitMap = new Map(units.map((unit) => [String(unit.id), unit]));
+      // Map units to items
+      const unitMap = new Map(
+        units.map((unit) => [String(unit.id), unit])
+      );
 
-      const itemsWithUnits = items.map((item) => ({
-        ...item,
-        unit: unitMap.get(String(item.Unitid)) || null,
+      // Format machines
+      const formattedMachines = machines.map((machine) => ({
+        ...machine,
+        departmentIds: Array.isArray(machine.departmentIds)
+          ? machine.departmentIds.map(String)
+          : [],
+        staffIds: Array.isArray(machine.staffIds)
+          ? machine.staffIds.map(String)
+          : [],
+        itemDetails: Array.isArray(machine.itemDetails)
+          ? machine.itemDetails
+          : [],
       }));
 
       return NextResponse.json({
         success: true,
         message: "Production dropdowns fetched successfully.",
         data: {
-          items: itemsWithUnits,
-          machines,
+          items: items.map((item) => ({
+            ...item,
+            unit: unitMap.get(String(item.Unitid)) || null,
+          })),
+          machines: formattedMachines,
           units,
           shifts,
         },
@@ -826,9 +1059,22 @@ export async function GET(request) {
       }
 
       const staff = await prisma.staffUser.findMany({
-        where: { ...staffWhere, isTrashed: false, isActive: true },
-        select: { id: true, firstName: true, lastName: true, email: true },
-        orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+        where: {
+          ...staffWhere,
+          isTrashed: false,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          positionId: true,
+        },
+        orderBy: [
+          { firstName: "asc" },
+          { lastName: "asc" },
+        ],
       });
 
       return NextResponse.json({
@@ -852,13 +1098,10 @@ export async function GET(request) {
         return fail("Production not found.", 404);
       }
 
-      const withUnit = await attachItemUnit(production);
-      const [data] = await attachUserNames([withUnit]);
-
       return NextResponse.json({
         success: true,
         message: "Production fetched successfully.",
-        data,
+        data: await enrichProductions(production),
       });
     }
 
@@ -879,7 +1122,7 @@ export async function GET(request) {
       Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 10),
     );
 
-    const sort = searchParams.get("sort") || "createdAt";
+    const sort = searchParams.get("sort") || "productionDate";
     const dir = searchParams.get("dir") === "asc" ? "asc" : "desc";
 
     const keyword = (
@@ -896,58 +1139,65 @@ export async function GET(request) {
 
     const where = { ...filterResult.where };
 
-    // Search inside customFields (same approach as location).
+    // Search production fields, related item / machine / shift,
+    // customFields, department names and staff names.
     if (keyword) {
-      const customFieldMatches = await prisma.$queryRaw`
-        SELECT DISTINCT
-          p."id"::text AS "id"
-        FROM public.production AS p
-        CROSS JOIN LATERAL jsonb_path_query(
-          p."customFields"::jsonb,
-          '$.**'
-        ) AS json_value(value)
-        WHERE
-          p."deletedAt" IS NULL
-          AND p."customFields" IS NOT NULL
-          AND jsonb_typeof(json_value.value) IN (
-            'string',
-            'number',
-            'boolean'
-          )
-          AND (json_value.value #>> '{}')
-              ILIKE ${`%${keyword}%`}
-      `;
+      const contains = { contains: keyword, mode: "insensitive" };
+
+      const [customFieldMatches, departments, staff] = await Promise.all([
+        (() => {
+          const table = getTableName("Production");
+
+          // Only plain table names are allowed in the query.
+          if (!/^[A-Za-z0-9_]+$/.test(table)) return [];
+
+          return prisma.$queryRaw(Prisma.sql`
+            SELECT DISTINCT
+              p."id"::text AS "id"
+            FROM ${Prisma.raw(`"public"."${table}"`)} AS p
+            CROSS JOIN LATERAL jsonb_path_query(
+              p."customFields"::jsonb,
+              '$.**'
+            ) AS json_value(value)
+            WHERE
+              p."deletedAt" IS NULL
+              AND p."customFields" IS NOT NULL
+              AND jsonb_typeof(json_value.value) IN ('string', 'number', 'boolean')
+              AND (json_value.value #>> '{}') ILIKE ${`%${keyword}%`}
+          `);
+        })(),
+
+        prisma.department
+          .findMany({ where: { name: contains }, select: { id: true } })
+          .catch(() => []),
+
+        prisma.staffUser
+          .findMany({
+            where: {
+              OR: [
+                { firstName: contains },
+                { lastName: contains },
+                { email: contains },
+              ],
+            },
+            select: { id: true },
+          })
+          .catch(() => []),
+      ]);
 
       const customFieldIds = customFieldMatches.map((item) => item.id);
+      const departmentIds = departments.map((item) => String(item.id));
+      const staffIds = staff.map((item) => String(item.id));
 
-      // Production fields + related item/machine/shift + customFields.
       where.OR = [
-        { remarks: { contains: keyword, mode: "insensitive" } },
-        {
-          item: {
-            is: { ItemName: { contains: keyword, mode: "insensitive" } },
-          },
-        },
-        {
-          item: {
-            is: { SKU: { contains: keyword, mode: "insensitive" } },
-          },
-        },
-        {
-          machine: {
-            is: { machineName: { contains: keyword, mode: "insensitive" } },
-          },
-        },
-        {
-          shift: {
-            is: { name: { contains: keyword, mode: "insensitive" } },
-          },
-        },
-        {
-          id: {
-            in: customFieldIds,
-          },
-        },
+        { remarks: contains },
+        { item: { is: { ItemName: contains } } },
+        { item: { is: { SKU: contains } } },
+        { machine: { is: { machineName: contains } } },
+        { shift: { is: { name: contains } } },
+        { id: { in: customFieldIds } },
+        ...(departmentIds.length ? [{ departmentIds: { hasSome: departmentIds } }] : []),
+        ...(staffIds.length ? [{ staffIds: { hasSome: staffIds } }] : []),
       ];
     }
 
@@ -963,8 +1213,7 @@ export async function GET(request) {
       }),
     ]);
 
-    const withUnits = await attachItemUnit(productions);
-    const data = await attachUserNames(withUnits);
+    const data = await enrichProductions(productions);
 
     return NextResponse.json({
       success: true,
@@ -984,6 +1233,205 @@ export async function GET(request) {
   }
 }
 
+const createBulkProductions = async ({ request, entries, tabs, user }) => {
+
+  // Convert tab-based entries into a flat array.
+  // Each entry inherits its tab's production date and shift.
+  const bulkEntries =
+    Array.isArray(tabs) && tabs.length > 0
+      ? tabs.flatMap((tab) =>
+        (Array.isArray(tab.entries) ? tab.entries : []).map((entry) => ({
+          ...entry,
+          productionDate: tab.productionDate ?? entry.productionDate,
+          shiftId: tab.shiftId ?? entry.shiftId,
+          tabId: tab.tabId ?? null,
+        }))
+      )
+      : entries;
+
+  if (!Array.isArray(bulkEntries) || bulkEntries.length === 0) {
+    return fail("Please provide at least one production entry.");
+  }
+
+  if (bulkEntries.length > 500) {
+    return fail("A maximum of 500 entries can be submitted at once.");
+  }
+
+  const results = [];
+  const createdRecords = [];
+
+  // Track item/date combinations within this request too.
+  const submittedCombinations = new Set();
+
+  for (let index = 0; index < bulkEntries.length; index++) {
+    const body = bulkEntries[index];
+    const rowId = body?.rowId ?? null;
+    const tabId = body?.tabId ?? null;
+
+    try {
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new Error("Invalid production entry.");
+      }
+
+      const productionQuantity = body.productionQuantity ?? 0;
+
+      if (!validateQuantity(productionQuantity)) {
+        throw new Error("A valid production quantity is required.");
+      }
+
+      if (body.status !== undefined && typeof body.status !== "boolean") {
+        throw new Error("A valid status (true or false) is required.");
+      }
+
+      const shiftId = body.shiftId ? String(body.shiftId).trim() : null;
+      const machineId = body.machineId ? String(body.machineId).trim() : null;
+      const itemId = body.itemId ? String(body.itemId).trim() : null;
+
+      if (!itemId) {
+        throw new Error("Please select an item.");
+      }
+
+      const productionDate =
+        body.productionDate === undefined
+          ? new Date()
+          : parseProductionDate(body.productionDate);
+
+      if (!productionDate) {
+        throw new Error("A valid production date is required.");
+      }
+
+      for (const [label, value] of [
+        ["Shift", shiftId],
+        ["Machine", machineId],
+        ["Item", itemId],
+      ]) {
+        if (value && !isValidId(value)) {
+          throw new Error(`Invalid ${label} ID.`);
+        }
+      }
+
+      let submittedCustomFields = {};
+
+      if (body.customFields !== undefined) {
+        if (!isValidCustomFields(body.customFields)) {
+          throw new Error(CUSTOM_FIELDS_ERROR);
+        }
+
+        submittedCustomFields = body.customFields;
+      }
+
+      const departmentIds = normalizeIdList(body.departmentIds) ?? [];
+      const staffIds = normalizeIdList(body.staffIds) ?? [];
+
+      const [referenceError, duplicate] = await Promise.all([
+        validateReferences({ shiftId, machineId, itemId }),
+        findDuplicateProduction({ productionDate, itemId }),
+      ]);
+
+      if (referenceError) {
+        throw new Error(referenceError);
+      }
+
+      if (duplicate) {
+        throw new Error(DUPLICATE_PRODUCTION_MESSAGE);
+      }
+
+      const dayRange = getProductionDayRange(productionDate);
+
+      const combinationKey = `${itemId}_${dayRange.start.toISOString()}`;
+
+      if (submittedCombinations.has(combinationKey)) {
+        throw new Error(DUPLICATE_PRODUCTION_MESSAGE);
+      }
+
+      const created = await prisma.production.create({
+        data: {
+          productionDate,
+          shiftId,
+          departmentIds,
+          staffIds,
+          machineId,
+          itemId,
+          productionQuantity,
+          remarks: body.remarks
+            ? String(body.remarks).trim() || null
+            : null,
+          status: body.status ?? true,
+          lastSyncAt: new Date(),
+          customFields: submittedCustomFields,
+          createby: String(user.id),
+          updateby: String(user.id),
+        },
+        select: productionSelect,
+      });
+
+      // Track only successfully created entries.
+      submittedCombinations.add(combinationKey);
+
+      createdRecords.push(created);
+
+      results.push({
+        rowId,
+        tabId,
+        index,
+        success: true,
+        data: created,
+        message: "Production created successfully.",
+      });
+    } catch (error) {
+      results.push({
+        rowId,
+        tabId,
+        index,
+        success: false,
+        data: null,
+        message: error.message || "Failed to create production.",
+      });
+    }
+  }
+
+  const enrichedRecords = await enrichProductions(createdRecords);
+
+  // Log all successful records without failing the bulk operation.
+  await logProductionBatch(
+    request,
+    user,
+    enrichedRecords,
+    "create",
+    (name) => `Production created: ${name}`,
+  );
+
+  const enrichedById = new Map(
+    enrichedRecords.map((record) => [String(record.id), record]),
+  );
+
+  const finalResults = results.map((result) => ({
+    ...result,
+    ...(result.success
+      ? { data: enrichedById.get(String(result.data.id)) || result.data }
+      : {}),
+  }));
+
+  const successful = finalResults.filter((item) => item.success).length;
+  const failed = finalResults.length - successful;
+
+  return NextResponse.json({
+    success: true,
+    message:
+      failed === 0
+        ? "All production entries saved successfully."
+        : `${successful} entries saved and ${failed} entries failed.`,
+    data: enrichedRecords,
+    results: finalResults,
+    summary: {
+      total: bulkEntries.length,
+      successful,
+      failed,
+    },
+    sync: successful > 0,
+  });
+};
+
 // ======================================================
 // CREATE PRODUCTION
 // ======================================================
@@ -995,6 +1443,22 @@ export async function POST(request) {
     if (accessError) return accessError;
 
     const body = await request.json();
+
+    const user = await getAuthenticatedUser();
+
+    if (!user?.id) return unauthorized();
+
+    // BULK PRODUCTION CREATE
+    if (body.bulk === true) {
+      return createBulkProductions({
+        request,
+        entries: body.entries,
+        tabs: body.tabs,
+        user,
+      });
+    }
+
+    // ---------------- VALIDATE INPUT (no database) ----------------
 
     const productionQuantity = body.productionQuantity ?? 0;
 
@@ -1035,61 +1499,38 @@ export async function POST(request) {
       submittedCustomFields = body.customFields;
     }
 
-    // Department and staff are required.
-    const departmentIds = normalizeIdList(body.departmentIds);
-
-    if (!departmentIds || departmentIds.length === 0) {
-      return fail("Please select at least one department.");
-    }
-
-    const staffIds = normalizeIdList(body.staffIds);
-
-    if (!staffIds || staffIds.length === 0) {
-      return fail("Please select at least one staff member.");
-    }
-
-    const staffError = await validateStaff(staffIds, departmentIds);
-
-    if (staffError) {
-      return fail(staffError);
-    }
-
-    const referenceError = await validateReferences({
-      shiftId,
-      machineId,
-      itemId,
-    });
-
-    if (referenceError) {
-      return fail(referenceError);
-    }
+    // Department and staff are optional.
+    const departmentIds = normalizeIdList(body.departmentIds) ?? [];
+    const staffIds = normalizeIdList(body.staffIds) ?? [];
 
     let productionDate = new Date();
 
     if (body.productionDate !== undefined) {
-      productionDate = parseDate(body.productionDate);
+      productionDate = parseProductionDate(body.productionDate);
 
       if (!productionDate) {
         return fail("A valid production date is required.");
       }
     }
 
-    const user = await getAuthenticatedUser();
+    // const user = await getAuthenticatedUser();
 
-    if (!user?.id) {
-      return fail("Unauthorized. Please log in again.", 401);
-    }
+    // if (!user?.id) return unauthorized();
 
-    const duplicate = await findDuplicateProduction({
-      productionDate,
-      itemId,
-    });
+    // ---------------- DATABASE CHECKS (run together) ----------------
 
-    if (duplicate) {
-      return fail(DUPLICATE_PRODUCTION_MESSAGE, 409);
-    }
+    const [referenceError, duplicate] = await Promise.all([
+      validateReferences({ shiftId, machineId, itemId }),
+      findDuplicateProduction({ productionDate, itemId }),
+    ]);
 
-    const production = await prisma.production.create({
+    if (referenceError) return fail(referenceError);
+
+    if (duplicate) return fail(DUPLICATE_PRODUCTION_MESSAGE, 409);
+
+    // ---------------- CREATE ----------------
+
+    const created = await prisma.production.create({
       data: {
         productionDate,
         shiftId,
@@ -1108,12 +1549,12 @@ export async function POST(request) {
       select: productionSelect,
     });
 
-    const productionWithUnit = await attachItemUnit(production);
+    const production = await enrichProductions(created);
 
     await logProduction({
       request,
       event: "create",
-      production: productionWithUnit,
+      production,
       user,
     });
 
@@ -1121,7 +1562,7 @@ export async function POST(request) {
       {
         success: true,
         message: "Production created successfully.",
-        data: productionWithUnit,
+        data: production,
         sync: true,
       },
       { status: 201 },
@@ -1151,9 +1592,7 @@ export async function PUT(request) {
 
     const user = await getAuthenticatedUser();
 
-    if (!user?.id) {
-      return fail("Unauthorized. Please log in again.", 401);
-    }
+    if (!user?.id) return unauthorized();
 
     const productionId = String(body.id);
 
@@ -1165,7 +1604,6 @@ export async function PUT(request) {
         shiftId: true,
         machineId: true,
         itemId: true,
-        customFields: true,
         departmentIds: true,
         staffIds: true,
       },
@@ -1182,7 +1620,7 @@ export async function PUT(request) {
 
     // Production date
     if (body.productionDate !== undefined) {
-      const productionDate = parseDate(body.productionDate);
+      const productionDate = parseProductionDate(body.productionDate);
 
       if (!productionDate) {
         return fail("A valid production date is required.");
@@ -1216,6 +1654,15 @@ export async function PUT(request) {
       updateData.status = body.status;
     }
 
+    // Validate customFields (same as location).
+    if (body.customFields !== undefined) {
+      if (!isValidCustomFields(body.customFields)) {
+        return fail(CUSTOM_FIELDS_ERROR);
+      }
+
+      updateData.customFields = body.customFields;
+    }
+
     // References
     const changedReferences = [];
 
@@ -1243,100 +1690,86 @@ export async function PUT(request) {
     }
 
     const finalReferences = {
-      shiftId:
-        updateData.shiftId !== undefined ? updateData.shiftId : existing.shiftId,
-      machineId:
-        updateData.machineId !== undefined
-          ? updateData.machineId
-          : existing.machineId,
-      itemId:
-        updateData.itemId !== undefined ? updateData.itemId : existing.itemId,
+      shiftId: updateData.shiftId !== undefined ? updateData.shiftId : existing.shiftId,
+      machineId: updateData.machineId !== undefined ? updateData.machineId : existing.machineId,
+      itemId: updateData.itemId !== undefined ? updateData.itemId : existing.itemId,
     };
 
     if (!finalReferences.itemId) {
       return fail("Please select an item.");
     }
 
-    const referenceError = await validateReferences(
-      finalReferences,
-      changedReferences,
-    );
-
-    if (referenceError) {
-      return fail(referenceError);
-    }
-
-    // Duplicate item + date
-    const duplicate = await findDuplicateProduction({
-      productionDate: updateData.productionDate ?? existing.productionDate,
-      itemId: finalReferences.itemId,
-      excludeId: productionId,
-    });
-
-    if (duplicate) {
-      return fail(DUPLICATE_PRODUCTION_MESSAGE, 409);
-    }
-
-    // Validate customFields (same as location).
-    if (
-      body.customFields !== undefined &&
-      !isValidCustomFields(body.customFields)
-    ) {
-      return fail(CUSTOM_FIELDS_ERROR);
-    }
-
-    if (body.customFields !== undefined) {
-      updateData.customFields = body.customFields;
-    }
-
     // Department and staff (validated together against final values).
-    if (body.departmentIds !== undefined || body.staffIds !== undefined) {
-      const departmentIds =
-        body.departmentIds !== undefined
-          ? normalizeIdList(body.departmentIds)
-          : existing.departmentIds;
+    // const departmentOrStaffChanged =
+    //   body.departmentIds !== undefined || body.staffIds !== undefined;
 
-      const staffIds =
-        body.staffIds !== undefined
-          ? normalizeIdList(body.staffIds)
-          : existing.staffIds;
+    // let departmentIds = existing.departmentIds;
+    // let staffIds = existing.staffIds;
 
-      if (!departmentIds?.length) {
-        return fail("Please select at least one department.");
+    // Department and staff are optional.
+    if (body.departmentIds !== undefined) {
+      const departmentIds = normalizeIdList(body.departmentIds);
+
+      if (!departmentIds) {
+        return fail("Invalid department IDs.");
       }
-
-      if (!staffIds?.length) {
-        return fail("Please select at least one staff member.");
-      }
-
-      const staffError = await validateStaff(staffIds, departmentIds);
-
-      if (staffError) return fail(staffError);
 
       updateData.departmentIds = departmentIds;
+    }
+
+    if (body.staffIds !== undefined) {
+      const staffIds = normalizeIdList(body.staffIds);
+
+      if (!staffIds) {
+        return fail("Invalid staff IDs.");
+      }
+
       updateData.staffIds = staffIds;
     }
 
-    // Update Production
-    const updated = await prisma.production.update({
+    // The duplicate check is only needed when the date or item changed.
+    const needsDuplicateCheck =
+      body.productionDate !== undefined || changedReferences.includes("itemId");
+
+    // ---------------- DATABASE CHECKS (run together) ----------------
+
+    const [referenceError, duplicate] = await Promise.all([
+      validateReferences(finalReferences, changedReferences),
+
+      needsDuplicateCheck
+        ? findDuplicateProduction({
+          productionDate: updateData.productionDate ?? existing.productionDate,
+          itemId: finalReferences.itemId,
+          excludeId: productionId,
+        })
+        : null,
+    ]);
+
+    if (referenceError) return fail(referenceError);
+
+    if (duplicate) return fail(DUPLICATE_PRODUCTION_MESSAGE, 409);
+
+    // ---------------- UPDATE ----------------
+
+    const updatedRecord = await prisma.production.update({
       where: { id: productionId },
       data: updateData,
       select: productionSelect,
     });
 
-    const updatedWithUnit = await attachItemUnit(updated);
+    const updated = await enrichProductions(updatedRecord);
 
     await logProduction({
       request,
       event: "update",
-      production: updatedWithUnit,
+      production: updated,
       user,
     });
 
     return NextResponse.json({
       success: true,
       message: "Production updated successfully.",
-      data: updatedWithUnit,
+      data: updated,
       sync: true,
     });
   } catch (error) {
@@ -1363,13 +1796,7 @@ export async function PATCH(request) {
       return fail("A valid status (true or false) is required.");
     }
 
-    const ids = [
-      ...new Set(
-        (Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [])
-          .filter((id) => id !== null && id !== undefined && String(id).trim())
-          .map(String),
-      ),
-    ];
+    const ids = getBodyIds(body);
 
     if (!ids.length) {
       return fail("At least one Production ID is required.");
@@ -1377,9 +1804,7 @@ export async function PATCH(request) {
 
     const user = await getAuthenticatedUser();
 
-    if (!user?.id) {
-      return fail("Unauthorized. Please log in again.", 401);
-    }
+    if (!user?.id) return unauthorized();
 
     const existingProductions = await prisma.production.findMany({
       where: { id: { in: ids }, deletedAt: null },
@@ -1405,17 +1830,14 @@ export async function PATCH(request) {
       },
     });
 
-    for (const item of existingProductions) {
-      await safeLog({
-        event: "update",
-        userId: String(user.id),
-        entityId: String(item.id),
-        entityType: "inventory.production",
-        description: `Production marked ${body.status ? "active" : "inactive"
-          }: ${item.item?.ItemName || item.id}`,
-        ipAddress: getClientIp(request),
-      });
-    }
+    await logProductionBatch(
+      request,
+      user,
+      existingProductions,
+      "update",
+      (name) =>
+        `Production marked ${body.status ? "active" : "inactive"}: ${name}`,
+    );
 
     return NextResponse.json({
       success: true,
@@ -1443,13 +1865,7 @@ export async function DELETE(request) {
 
     const body = await request.json();
 
-    const ids = [
-      ...new Set(
-        (Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [])
-          .filter((id) => id !== null && id !== undefined && String(id).trim())
-          .map(String),
-      ),
-    ];
+    const ids = getBodyIds(body);
 
     if (!ids.length) {
       return fail("At least one Production ID is required.");
@@ -1457,9 +1873,7 @@ export async function DELETE(request) {
 
     const user = await getAuthenticatedUser();
 
-    if (!user?.id) {
-      return fail("Unauthorized. Please log in again.", 401);
-    }
+    if (!user?.id) return unauthorized();
 
     const existingProductions = await prisma.production.findMany({
       where: { id: { in: ids }, deletedAt: null },
@@ -1487,16 +1901,13 @@ export async function DELETE(request) {
       },
     });
 
-    for (const item of existingProductions) {
-      await safeLog({
-        event: "delete",
-        userId: String(user.id),
-        entityId: String(item.id),
-        entityType: "inventory.production",
-        description: `Production deleted: ${item.item?.ItemName || item.id}`,
-        ipAddress: getClientIp(request),
-      });
-    }
+    await logProductionBatch(
+      request,
+      user,
+      existingProductions,
+      "delete",
+      (name) => `Production deleted: ${name}`,
+    );
 
     return NextResponse.json({
       success: true,

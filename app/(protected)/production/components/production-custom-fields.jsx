@@ -150,16 +150,19 @@ export default function ProductionCustomFields({
   onChange,
   onFieldsLoaded,
   disabled = false,
+  layout = "default",
+  allowFieldSelection = true,
 }) {
   const [fields, setFields] = useState([]);
   const [globalSelectedFields, setGlobalSelectedFields] = useState([]);
   const [loading, setLoading] = useState(true);
   const [savingSelection, setSavingSelection] = useState(false);
+  const [selectionLoaded, setSelectionLoaded] = useState(false);
 
   const normalizedModuleKey = String(moduleKey || "").trim().toLowerCase();
-  const normalizedModuleField = String(moduleField || "")
-    .trim()
-    .toLowerCase();
+  // const normalizedModuleField = String(moduleField || "")
+  //   .trim()
+  //   .toLowerCase();
 
   const normalizedValues = useMemo(
     () => parseSavedValues(values),
@@ -184,7 +187,7 @@ export default function ProductionCustomFields({
 
       try {
         setLoading(true);
-
+        setSelectionLoaded(false);
         let customFieldList = [];
 
         if (Array.isArray(providedFields) && providedFields.length > 0) {
@@ -223,6 +226,7 @@ export default function ProductionCustomFields({
         setGlobalSelectedFields(
           Array.isArray(selectionResult.data) ? selectionResult.data : [],
         );
+        setSelectionLoaded(true)
 
         onFieldsLoaded?.(customFieldList);
       } catch (error) {
@@ -243,7 +247,7 @@ export default function ProductionCustomFields({
     return () => {
       mounted = false;
     };
-  }, [normalizedModuleKey, normalizedModuleField, providedFields]);
+  }, [normalizedModuleKey, providedFields]);
 
   /*
    * Preselect:
@@ -295,6 +299,24 @@ export default function ProductionCustomFields({
     if (changed) onChange?.(updatedValues);
   }, [loading, fields, globalSelectedFields, normalizedValues, onChange]);
 
+  // Drop saved values for fields that are not selected for this module.
+  useEffect(() => {
+    if (loading || !selectionLoaded) return;
+
+    const allowed = new Set(selectedFieldSlugs);
+    const keys = Object.keys(normalizedValues);
+
+    if (keys.every((key) => allowed.has(key))) return;
+
+    onChange?.(
+      Object.fromEntries(
+        keys
+          .filter((key) => allowed.has(key))
+          .map((key) => [key, normalizedValues[key]]),
+      ),
+    );
+  }, [loading, selectionLoaded, selectedFieldSlugs, normalizedValues, onChange]);
+
   const handleValueChange = (slug, newValue) => {
     onChange?.({
       ...normalizedValues,
@@ -321,7 +343,7 @@ export default function ProductionCustomFields({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             moduleKey: normalizedModuleKey,
-            moduleField: normalizedModuleField,
+            // moduleField: normalizedModuleField,
             selectedFields: nextGlobalSelection,
           }),
         },
@@ -338,13 +360,15 @@ export default function ProductionCustomFields({
       );
 
       // Populate defaults for newly selected fields.
-      const updatedValues = { ...normalizedValues };
+      const updatedValues = {};
 
       nextGlobalSelection.forEach((slug) => {
-        if (Object.prototype.hasOwnProperty.call(updatedValues, slug)) return;
-
         const field = fields.find((item) => item.slug === slug);
-        if (field) updatedValues[slug] = getDefaultValue(field);
+        if (!field) return;
+
+        updatedValues[slug] = Object.prototype.hasOwnProperty.call(normalizedValues, slug)
+          ? normalizedValues[slug]
+          : getDefaultValue(field);
       });
 
       onChange?.(updatedValues);
@@ -357,68 +381,128 @@ export default function ProductionCustomFields({
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="grid gap-5 pt-5 md:grid-cols-2">
-          <Skeleton className="h-10" />
-          <Skeleton className="h-10" />
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
-        </CardContent>
-      </Card>
+      <div className="flex w-max items-start gap-3">
+        <Skeleton className="h-9 w-[180px]" />
+        <Skeleton className="h-9 w-[180px]" />
+      </div>
     );
   }
 
   if (!fields.length) return null;
 
+  const isBulkEntry = layout === "horizontal-6";
+
   return (
-    <Card>
-      <CardContent className="space-y-5 pt-5">
-        <div className="space-y-2">
-          <MultiSelect
-            options={fieldOptions}
-            value={selectedFieldSlugs}
-            onValueChange={handleSelectionChange}
-            placeholder="Select Custom Fields"
-            searchPlaceholder="Search Custom Fields..."
-            disabled={disabled || savingSelection}
-          />
+    <div className="min-w-0">
+      {isBulkEntry ? (
+        <>
+          {allowFieldSelection && (
+            <div className="mb-3 space-y-2">
+              <MultiSelect
+                options={fieldOptions}
+                value={selectedFieldSlugs}
+                onValueChange={handleSelectionChange}
+                placeholder="Select Custom Fields"
+                searchPlaceholder="Search Custom Fields..."
+                disabled={disabled || savingSelection}
+              />
 
-          <p className="text-xs text-muted-foreground">
-            {selectedFieldSlugs.length} custom field(s) selected
-            {savingSelection ? " — Saving..." : ""}
-          </p>
-        </div>
+              <p className="text-xs text-muted-foreground">
+                {selectedFieldSlugs.length} custom field(s) selected
+                {savingSelection ? " — Saving..." : ""}
+              </p>
+            </div>
+          )}
 
-        <div className="row g-3">
-          {fields
-            .filter(
-              (field) =>
-                field?.slug && selectedFieldSlugs.includes(field.slug),
-            )
-            .map((field) => (
-              <div
-                key={field.id}
-                className={getColumnClass(field.bsColumn)}
-              >
-                <CustomFieldInput
-                  field={field}
-                  value={
-                    Object.prototype.hasOwnProperty.call(
-                      normalizedValues,
-                      field.slug,
-                    )
-                      ? normalizeSavedValue(field, normalizedValues[field.slug])
-                      : getDefaultValue(field)
-                  }
-                  onChange={(newValue) =>
-                    handleValueChange(field.slug, newValue)
-                  }
-                  disabled={disabled || field.disabled}
+          <div className="flex w-max min-w-max items-start gap-3">
+            {fields
+              .filter(
+                (field) =>
+                  field?.slug && selectedFieldSlugs.includes(field.slug),
+              )
+              .map((field) => (
+                <div
+                  key={field.id}
+                  className="w-[180px] shrink-0 space-y-1.5"
+                >
+                  <CustomFieldInput
+                    field={field}
+                    value={
+                      Object.prototype.hasOwnProperty.call(
+                        normalizedValues,
+                        field.slug,
+                      )
+                        ? normalizeSavedValue(
+                          field,
+                          normalizedValues[field.slug],
+                        )
+                        : getDefaultValue(field)
+                    }
+                    onChange={(newValue) =>
+                      handleValueChange(field.slug, newValue)
+                    }
+                    disabled={disabled || field.disabled}
+                  />
+                </div>
+              ))}
+          </div>
+        </>
+      ) : (
+        <Card>
+          <CardContent className="space-y-5 pt-5">
+            {allowFieldSelection && (
+              <div className="space-y-2">
+                <MultiSelect
+                  options={fieldOptions}
+                  value={selectedFieldSlugs}
+                  onValueChange={handleSelectionChange}
+                  placeholder="Select Custom Fields"
+                  searchPlaceholder="Search Custom Fields..."
+                  disabled={disabled || savingSelection}
                 />
+
+                <p className="text-xs text-muted-foreground">
+                  {selectedFieldSlugs.length} custom field(s) selected
+                  {savingSelection ? " — Saving..." : ""}
+                </p>
               </div>
-            ))}
-        </div>
-      </CardContent>
-    </Card>
+            )}
+
+            <div className="row g-3 space-y-6">
+              {fields
+                .filter(
+                  (field) =>
+                    field?.slug && selectedFieldSlugs.includes(field.slug),
+                )
+                .map((field) => (
+                  <div
+                    key={field.id}
+                    className={getColumnClass(field.bsColumn)}
+                  >
+                    <CustomFieldInput
+                      field={field}
+                      value={
+                        Object.prototype.hasOwnProperty.call(
+                          normalizedValues,
+                          field.slug,
+                        )
+                          ? normalizeSavedValue(
+                            field,
+                            normalizedValues[field.slug],
+                          )
+                          : getDefaultValue(field)
+                      }
+                      onChange={(newValue) =>
+                        handleValueChange(field.slug, newValue)
+                      }
+                      disabled={disabled || field.disabled}
+                    />
+                  </div>
+                ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
   );
 }

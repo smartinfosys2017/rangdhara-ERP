@@ -59,7 +59,9 @@ const FIELD_TO_OPTIONS = [
   { value: 'candidate', label: 'Candidate' },
   { value: 'employee', label: 'Employee' },
   { value: 'tasks', label: 'Tasks' },  
-  { value: 'production', label: 'Production' },  
+  { value: 'production', label: 'Production' },
+  { value: 'human_resource', label: 'Human Resource' },
+  { value: 'roles', label: 'Roles' },
 ];
 
 

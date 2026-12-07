@@ -1879,7 +1879,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
 
                 <div className="space-y-2">
                   <Label>
-                    User Role <span className="text-destructive">*</span>
+                    Receipt From User Role <span className="text-destructive">*</span>
                   </Label>
 
                   <Select
@@ -1903,7 +1903,7 @@ export default function IssueReceiptEditDialog({ open, closeDialog, IssueReceipt
 
                 <div className="space-y-2">
                   <Label>
-                    User <span className="text-destructive">*</span>
+                    Receipt From User <span className="text-destructive">*</span>
                   </Label>
 
                   <Select

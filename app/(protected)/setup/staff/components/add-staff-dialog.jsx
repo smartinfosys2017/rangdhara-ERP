@@ -28,6 +28,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
+import { apiFetch } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import {
@@ -65,6 +67,7 @@ const DEFAULT_FORM = {
 
   defaultLanguage: "",
   direction: "",
+  positionId: "",
   timezone: "",
 
   emailSignature: "",
@@ -416,6 +419,8 @@ export default function AddStaffDialog({
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [selectedDepartmentIds, setSelectedDepartmentIds] = useState([]);
   const [departmentDropdownOpen, setDepartmentDropdownOpen] = useState(false);
+  const [positions, setPositions] = useState([]);
+  const [positionsLoading, setPositionsLoading] = useState(false);
 
   /* =========================================================
      INITIAL ROLE DATA FROM PROP
@@ -548,6 +553,30 @@ export default function AddStaffDialog({
     }
   };
 
+  const fetchPositions = async () => {
+    try {
+      setPositionsLoading(true);
+
+      const response = await apiFetch(
+        "/api/hr/Position?page=1&limit=10000&sort=positionName&dir=asc"
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Unable to load positions");
+      }
+
+      setPositions(Array.isArray(result.data) ? result.data : []);
+    } catch (error) {
+      console.error("GET POSITIONS ERROR:", error);
+      toast.error(error.message || "Unable to load positions");
+      setPositions([]);
+    } finally {
+      setPositionsLoading(false);
+    }
+  };
+
   /* =========================================================
      LOAD FORM
 ========================================================= */
@@ -595,6 +624,9 @@ export default function AddStaffDialog({
         skype: staff.skype ?? "",
 
         defaultLanguage: staff.defaultLanguage ?? "",
+        positionId: staff.positionId
+          ? String(staff.positionId)
+          : "",
 
         direction: staff.direction ?? "",
 
@@ -670,6 +702,7 @@ export default function AddStaffDialog({
       setSelectedDepartmentIds([]);
     }
     fetchDepartments();
+    fetchPositions();
   }, [open, staff]);
 
   /* =========================================================
@@ -1060,6 +1093,7 @@ export default function AddStaffDialog({
         "departmentIdsJson",
         JSON.stringify(selectedDepartmentIds),
       );
+      formData.append("positionId", form.positionId || "");
       /* ===================================================
            HOURLY RATE
         =================================================== */
@@ -1537,91 +1571,66 @@ export default function AddStaffDialog({
                   </div>
 
                   <div className="min-w-0">
-                    <Label>Departments</Label>
+                    <Label>Department</Label>
+                    <Select
+                      value={selectedDepartmentIds[0] || "none"}
+                      onValueChange={(value) =>
+                        setSelectedDepartmentIds(value === "none" ? [] : [value])
+                      }
+                      disabled={departmentsLoading}
+                    >
+                      <SelectTrigger className="mt-2">
+                        <SelectValue
+                          placeholder={
+                            departmentsLoading ? "Loading departments..." : "Select department"
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No Department</SelectItem>
+                        {departments.map((department) => (
+                          <SelectItem key={department.id} value={String(department.id)}>
+                            {department.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-                    <div className="relative mt-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full justify-between font-normal"
-                        onClick={() =>
-                          setDepartmentDropdownOpen((previous) => !previous)
-                        }
-                        disabled={departmentsLoading}
-                      >
-                        <span className="truncate">
-                          {departmentsLoading
-                            ? "Loading departments..."
-                            : selectedDepartmentIds.length > 0
-                              ? `${selectedDepartmentIds.length} department(s) selected`
-                              : "Select departments"}
-                        </span>
+                  {/* DESIGNATION */}
+                  <div className="min-w-0">
+                    <Label>Designation</Label>
 
-                        <Users className="ml-2 size-4 shrink-0 text-muted-foreground" />
-                      </Button>
+                    <Select
+                      value={form.positionId || "none"}
+                      onValueChange={(value) =>
+                        updateField("positionId", value === "none" ? "" : value)
+                      }
+                      disabled={positionsLoading}
+                    >
+                      <SelectTrigger className="mt-2">
+                        <SelectValue
+                          placeholder={
+                            positionsLoading
+                              ? "Loading designations..."
+                              : "Select designation"
+                          }
+                        />
+                      </SelectTrigger>
 
-                      {departmentDropdownOpen && (
-                        <div className="absolute z-50 mt-2 max-h-60 w-full overflow-y-auto rounded-md border bg-popover p-2 shadow-md">
-                          {departments.length > 0 ? (
-                            departments.map((department) => {
-                              const id = String(department.id);
-                              const checked = selectedDepartmentIds.includes(id);
+                      <SelectContent>
+                        <SelectItem value="none">No Designation</SelectItem>
 
-                              return (
-                                <label
-                                  key={id}
-                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 hover:bg-muted"
-                                >
-                                  <Checkbox
-                                    checked={checked}
-                                    onCheckedChange={() => toggleDepartment(id)}
-                                  />
-
-                                  <span className="text-sm">
-                                    {department.name}
-                                  </span>
-                                </label>
-                              );
-                            })
-                          ) : (
-                            <p className="px-2 py-3 text-center text-sm text-muted-foreground">
-                              No departments available
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {selectedDepartmentIds.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {selectedDepartmentIds.map((id) => {
-                          const department = departments.find(
-                            (item) => String(item.id) === id,
-                          );
-
-                          if (!department) return null;
-
-                          return (
-                            <Badge
-                              key={id}
-                              variant="secondary"
-                              className="gap-1"
-                            >
-                              {department.name}
-
-                              <button
-                                type="button"
-                                onClick={() => removeDepartment(id)}
-                                className="ml-1 rounded-full hover:text-destructive"
-                                aria-label={`Remove ${department.name}`}
-                              >
-                                ×
-                              </button>
-                            </Badge>
-                          );
-                        })}
-                      </div>
-                    )}
+                        {positions.map((position) => (
+                          <SelectItem
+                            key={position.id}
+                            value={String(position.id)}
+                          >
+                            {position.positionName}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="min-w-0">

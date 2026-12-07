@@ -38,14 +38,18 @@ import ProductionCustomFields, { validateRequiredCustomFields, } from "./product
 const API = {
     dropdowns: "/api/production?type=dropdowns",
     production: "/api/production",
-    departments: "/api/support/departments",
+    departments: "/api/hr/departments",
     staff: "/api/production?type=staff",
+    positions: "/api/hr/Position?page=1&limit=10000&sort=createdAt&dir=desc",
 };
 
 // ======================================================
 // HELPERS
 // ======================================================
-
+const getDateOnly = (value) => {
+    if (!value) return "";
+    return String(value).slice(0, 10);
+};
 const getToday = () => format(new Date(), "yyyy-MM-dd'T'HH:mm");
 
 const getDefaultForm = () => ({
@@ -77,7 +81,44 @@ const getItemName = (item) =>
 
 const getItemUnitId = (item) =>
     item?.Unitid || item?.unitId || item?.unit?.id || item?.Unit?.id || "";
+const normalizeText = (value = "") =>
+    String(value).trim().toLowerCase();
 
+const getMachineDepartmentIds = (machine) =>
+    Array.isArray(machine?.departmentIds)
+        ? machine.departmentIds.map(String)
+        : [];
+
+const getMachineStaffIds = (machine) =>
+    Array.isArray(machine?.staffIds)
+        ? machine.staffIds.map(String)
+        : [];
+
+const machineHasItem = (machine, item) => {
+    if (!machine || !item) return false;
+
+    // Direct machine assignment from ItemMaster
+    if (
+        item.Machineid &&
+        String(item.Machineid) === String(machine.id)
+    ) {
+        return true;
+    }
+
+    // Fallback: match machine itemDetails
+    const itemName = normalizeText(getItemName(item));
+    const itemId = String(getItemId(item));
+
+    return Array.isArray(machine.itemDetails) &&
+        machine.itemDetails.some((detail) => {
+            const selectedItem = String(detail?.Selecteditem ?? "");
+
+            return (
+                normalizeText(selectedItem) === itemName ||
+                selectedItem === itemId
+            );
+        });
+};
 const getItemUnitLabel = (item, units = []) => {
     const unitId = getItemUnitId(item);
 
@@ -202,10 +243,23 @@ const getDepartmentName = (department) =>
     department?.departmentName ||
     `Department #${department?.id}`;
 
-const getStaffName = (staff) =>
-    `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
-    staff?.email ||
-    `Staff #${staff?.id}`;
+const getStaffName = (staff, positions = []) => {
+    const name =
+        `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
+        staff?.email ||
+        `Staff #${staff?.id}`;
+
+    const position = positions.find(
+        (item) => String(item.id) === String(staff?.positionId)
+    );
+
+    const designation =
+        position?.positionName ||
+        position?.name ||
+        "";
+
+    return designation ? `${name} (${designation})` : name;
+};
 
 // ======================================================
 // SEARCHABLE DROPDOWN
@@ -292,7 +346,7 @@ function SearchableDropdown({
                                 </>
                             ) : (
                                 <span className="text-muted-foreground">
-                                    {toTitleCase(placeholder)}
+                                    {placeholder}
                                 </span>
                             )}
                         </div>
@@ -311,7 +365,7 @@ function SearchableDropdown({
                         <Input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            placeholder={toTitleCase(searchPlaceholder)}
+                            placeholder={searchPlaceholder}
                             className="h-10 border-0 shadow-none focus-visible:ring-0"
                         />
                     </div>
@@ -329,7 +383,7 @@ function SearchableDropdown({
                                 className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                             >
                                 <span className="text-muted-foreground">
-                                    {toTitleCase(placeholder)}
+                                    {placeholder}
                                 </span>
 
                                 <Check
@@ -402,6 +456,7 @@ export default function ProductionAddDialog({
     open,
     closeDialog,
     onSuccess,
+    productions = [],
 }) {
     const [form, setForm] = useState(getDefaultForm);
     const [errors, setErrors] = useState({});
@@ -417,6 +472,7 @@ export default function ProductionAddDialog({
     const [loadingStaff, setLoadingStaff] = useState(false);
     const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
     const [customFields, setCustomFields] = useState({});
+    const [positions, setPositions] = useState([]);
 
     // ======================================================
     // INITIALIZE FORM
@@ -442,10 +498,11 @@ export default function ProductionAddDialog({
             setLoadingDropdowns(true);
 
             try {
-                const [dropdownResult, departmentResult] =
+                const [dropdownResult, departmentResult, positionResult] =
                     await Promise.allSettled([
                         fetchJson(API.dropdowns, "production dropdowns"),
                         fetchJson(API.departments, "departments"),
+                        fetchJson(API.positions, "positions"),
                     ]);
 
                 if (cancelled) return;
@@ -455,6 +512,13 @@ export default function ProductionAddDialog({
                 } else {
                     console.error("PRODUCTION DEPARTMENTS ERROR:", departmentResult.reason);
                     setDepartments([]);
+                }
+
+                if (positionResult.status === "fulfilled") {
+                    setPositions(getResponseList(positionResult.value));
+                } else {
+                    console.error("PRODUCTION POSITIONS ERROR:", positionResult.reason);
+                    setPositions([]);
                 }
 
                 if (dropdownResult.status === "fulfilled") {
@@ -559,10 +623,10 @@ export default function ProductionAddDialog({
     const staffOptions = useMemo(
         () =>
             staffList.map((staff) => ({
-                label: capitalizeWords(getStaffName(staff)),
+                label: capitalizeWords(getStaffName(staff, positions)),
                 value: String(staff.id),
             })),
-        [staffList],
+        [staffList, positions],
     );
 
     // ======================================================
@@ -639,18 +703,88 @@ export default function ProductionAddDialog({
 
     const handleItemChange = (value) => {
         const selected = items.find(
-            (record) => String(getItemId(record)) === String(value),
+            (record) => String(getItemId(record)) === String(value)
         );
+
+        if (!selected) {
+            setForm((prev) => ({
+                ...prev,
+                itemId: "",
+                unitId: "",
+                machineId: "",
+                departmentIds: [],
+                staffIds: [],
+            }));
+
+            setErrors((prev) => ({
+                ...prev,
+                itemId: "",
+            }));
+
+            return;
+        }
+
+        // Find all machines assigned to the selected item.
+        const matchingMachines = machines.filter((machine) =>
+            machineHasItem(machine, selected)
+        );
+
+        // Prefer the currently selected machine if it supports this item.
+        const matchedMachine =
+            matchingMachines.find(
+                (machine) =>
+                    String(machine.id) === String(form.machineId)
+            ) || matchingMachines[0] || null;
 
         setForm((prev) => ({
             ...prev,
-            itemId: value,
+            itemId: String(getItemId(selected)),
             unitId: String(getItemUnitId(selected) || ""),
+            machineId: matchedMachine?.id
+                ? String(matchedMachine.id)
+                : "",
+            departmentIds: getMachineDepartmentIds(matchedMachine),
+            staffIds: getMachineStaffIds(matchedMachine),
         }));
 
         setErrors((prev) => ({
             ...prev,
             itemId: "",
+            machineId: "",
+        }));
+    };
+
+    const handleMachineChange = (value) => {
+        const selectedMachine = machines.find(
+            (machine) => String(machine.id) === String(value)
+        );
+
+        if (!selectedMachine) {
+            setForm((prev) => ({
+                ...prev,
+                machineId: "",
+                departmentIds: [],
+                staffIds: [],
+            }));
+
+            setErrors((prev) => ({
+                ...prev,
+                machineId: "",
+            }));
+
+            return;
+        }
+
+        setForm((prev) => ({
+            ...prev,
+            machineId: String(selectedMachine.id),
+            departmentIds: getMachineDepartmentIds(selectedMachine),
+            staffIds: getMachineStaffIds(selectedMachine),
+        }));
+
+        setErrors((prev) => ({
+            ...prev,
+            machineId: "",
         }));
     };
 
@@ -669,15 +803,28 @@ export default function ProductionAddDialog({
             newErrors.shiftId = "Please select a shift.";
         } else if (!selectedShift) {
             newErrors.shiftId = "Please select a valid shift.";
+        } else if (form.productionDate) {
+            const duplicateProduction = productions.find(
+                (record) =>
+                    getDateOnly(record.productionDate) ===
+                    getDateOnly(form.productionDate) &&
+                    String(record.shiftId || record.shift?.id) ===
+                    String(form.shiftId)
+            );
+
+            if (duplicateProduction) {
+                newErrors.shiftId =
+                    "This shift is already added for the selected production date.";
+            }
         }
 
-        if (!form.departmentIds.length) {
-            newErrors.departmentIds = "Please select at least one department.";
-        }
+        // if (!form.departmentIds.length) {
+        //     newErrors.departmentIds = "Please select at least one department.";
+        // }
 
-        if (!form.staffIds.length) {
-            newErrors.staffIds = "Please select at least one staff member.";
-        }
+        // if (!form.staffIds.length) {
+        //     newErrors.staffIds = "Please select at least one staff member.";
+        // }
 
         if (!form.machineId) {
             newErrors.machineId = "Please select a machine.";
@@ -691,12 +838,13 @@ export default function ProductionAddDialog({
             newErrors.itemId = "Please select a valid item.";
         }
 
-        if (
-            form.productionQuantity !== "" &&
-            (!Number.isFinite(Number(form.productionQuantity)) ||
-                Number(form.productionQuantity) < 0)
+        if (form.productionQuantity === "") {
+            newErrors.productionQuantity = "Production quantity is required.";
+        } else if (
+            !Number.isFinite(Number(form.productionQuantity)) ||
+            Number(form.productionQuantity) <= 0
         ) {
-            newErrors.productionQuantity = "Enter a valid production quantity.";
+            newErrors.productionQuantity = "Production quantity must be greater than 0.";
         }
 
         setErrors(newErrors);
@@ -745,7 +893,7 @@ export default function ProductionAddDialog({
         }
 
         const productionData = {
-            productionDate: form.productionDate,
+            productionDate: form.productionDate.slice(0, 10),
             shiftId: form.shiftId,
             machineId: form.machineId,
             itemId: String(getItemId(selectedItem)),
@@ -803,7 +951,7 @@ export default function ProductionAddDialog({
             }}
         >
             <DialogContent
-                className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-hidden px-4 sm:px-6 md:px-10"
+                className="mx-auto flex w-[calc(100%-2rem)] max-w-[486px] max-h-[90vh] flex-col gap-0 overflow-y-auto px-4 sm:px-6 md:px-10"
                 variant="fullscreen"
             >
                 <DialogHeader>
@@ -811,8 +959,8 @@ export default function ProductionAddDialog({
                     <DialogDescription>Create a new production record.</DialogDescription>
                 </DialogHeader>
 
-                <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7">
-                    <DialogBody>
+                {/* <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7"> */}
+                    <DialogBody className="space-y-6">
                         {/* PRODUCTION DATE */}
                         <div>
                             <label className="mb-2 block text-sm font-medium">
@@ -870,8 +1018,8 @@ export default function ProductionAddDialog({
                         {/* SHIFT */}
                         <SearchableDropdown
                             label="Select Shift"
-                            placeholder="Select Shift"
-                            searchPlaceholder="Search Shift..."
+                            placeholder="Select shift"
+                            searchPlaceholder="Search shift..."
                             value={form.shiftId}
                             options={shifts}
                             getOptionId={(option) => option.id}
@@ -880,20 +1028,50 @@ export default function ProductionAddDialog({
                             loading={loadingDropdowns}
                             error={errors.shiftId}
                         />
+                        {/* ITEM */}
+                        <SearchableDropdown
+                            label="Item"
+                            placeholder="Select item"
+                            searchPlaceholder="Search item..."
+                            value={form.itemId}
+                            options={items}
+                            getOptionId={getItemId}
+                            getOptionLabel={getItemName}
+                            onChange={handleItemChange}
+                            loading={loadingDropdowns}
+                            disabled={items.length === 0}
+                            error={errors.itemId}
+                        />
+
+                        {/* MACHINE */}
+                        <SearchableDropdown
+                            label="Select Machine"
+                            placeholder="Select machine"
+                            searchPlaceholder="Search machine..."
+                            value={form.machineId}
+                            options={machines}
+                            getOptionId={(option) => option.id}
+                            getOptionLabel={(option) =>
+                                `${option.machineName || ""} (${option.machineCode || ""})`
+                            }
+                            onChange={handleMachineChange}
+                            loading={loadingDropdowns}
+                            error={errors.machineId}
+                        />
 
                         {/* DEPARTMENTS */}
                         <div className="space-y-2">
                             <label className="mb-2 block text-sm font-medium">
                                 Select Department{" "}
-                                <span className="text-destructive">*</span>
+                                {/* <span className="text-destructive">*</span> */}
                             </label>
 
                             <MultiSelect
                                 options={departmentOptions}
                                 value={form.departmentIds}
                                 onValueChange={handleDepartmentsChange}
-                                placeholder="Select Departments"
-                                searchPlaceholder="Search Departments..."
+                                placeholder="Select departments"
+                                searchPlaceholder="Search departments..."
                                 className="w-full"
                                 disabled={loadingDropdowns}
                             />
@@ -909,7 +1087,7 @@ export default function ProductionAddDialog({
                         <div className="space-y-2">
                             <label className="mb-2 block text-sm font-medium">
                                 Select Staff{" "}
-                                <span className="text-destructive">*</span>
+                                {/* <span className="text-destructive">*</span> */}
                             </label>
 
                             <MultiSelect
@@ -918,10 +1096,10 @@ export default function ProductionAddDialog({
                                 onValueChange={handleStaffChange}
                                 placeholder={
                                     form.departmentIds.length
-                                        ? "Select Staff"
-                                        : "Select Department First"
+                                        ? "Select staff"
+                                        : "Select department first"
                                 }
-                                searchPlaceholder="Search Staff..."
+                                searchPlaceholder="Search staff..."
                                 emptyMessage="No staff found in selected departments."
                                 className="w-full"
                                 disabled={
@@ -938,41 +1116,12 @@ export default function ProductionAddDialog({
                             )}
                         </div>
 
-                        {/* MACHINE */}
-                        <SearchableDropdown
-                            label="Select Machine"
-                            placeholder="Select Machine"
-                            searchPlaceholder="Search Machine..."
-                            value={form.machineId}
-                            options={machines}
-                            getOptionId={(option) => option.id}
-                            getOptionLabel={(option) =>
-                                `${option.machineName || ""} (${option.machineCode || ""})`
-                            }
-                            onChange={(value) => updateField("machineId", value)}
-                            loading={loadingDropdowns}
-                            error={errors.machineId}
-                        />
-
-                        {/* ITEM */}
-                        <SearchableDropdown
-                            label="Item"
-                            placeholder="Select Item"
-                            searchPlaceholder="Search Item..."
-                            value={form.itemId}
-                            options={items}
-                            getOptionId={getItemId}
-                            getOptionLabel={getItemName}
-                            onChange={handleItemChange}
-                            loading={loadingDropdowns}
-                            disabled={items.length === 0}
-                            error={errors.itemId}
-                        />
 
                         {/* PRODUCTION QUANTITY WITH UNIT LABEL INSIDE INPUT */}
                         <div>
                             <label className="mb-2 block text-sm font-medium">
-                                Production Quantity
+                                Production Quantity{" "}
+                                <span className="text-destructive">*</span>
                             </label>
 
                             <div className="relative">
@@ -981,13 +1130,11 @@ export default function ProductionAddDialog({
                                     min="0"
                                     step="any"
                                     value={form.productionQuantity}
-                                    placeholder="Enter Production Quantity"
+                                    placeholder="Enter production quantity"
                                     onChange={(event) =>
                                         updateField("productionQuantity", event.target.value)
                                     }
-                                    aria-invalid={!!errors.productionQuantity}
-                                    className={`${errors.productionQuantity ? "border-destructive" : ""
-                                        } ${unitLabel ? "pr-36" : ""}`}
+                                    className={unitLabel ? "pr-36" : ""}
                                 />
 
                                 {unitLabel && (
@@ -998,7 +1145,7 @@ export default function ProductionAddDialog({
                             </div>
 
                             {errors.productionQuantity && (
-                                <p className="mt-1 text-xs text-destructive">
+                                <p className="text-xs text-destructive">
                                     {errors.productionQuantity}
                                 </p>
                             )}
@@ -1010,7 +1157,7 @@ export default function ProductionAddDialog({
 
                             <Textarea
                                 value={form.remarks}
-                                placeholder="Enter Remarks"
+                                placeholder="Enter remarks"
                                 rows={3}
                                 onChange={(event) => updateField("remarks", event.target.value)}
                             />
@@ -1029,13 +1176,14 @@ export default function ProductionAddDialog({
                             <ProductionCustomFields
                                 moduleKey="production"
                                 moduleField="production"
+                                layout="default"
                                 values={customFields}
                                 onChange={setCustomFields}
                                 onFieldsLoaded={setCustomFieldDefinitions}
                             />
                         </div>
                     </DialogBody>
-                </ScrollArea>
+                {/* </ScrollArea> */}
 
                 <DialogFooter className="gap-2">
                     <Button

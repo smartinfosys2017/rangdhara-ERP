@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import * as XLSX from "xlsx";
@@ -78,6 +78,7 @@ import ProductionEditDialog from "./production-edit-dialog";
 import ProductionViewDialog from "./production-view-dialog";
 import ProductionDeleteDialog from "./production-delete-dialog";
 import { ProductionClientFiltersSheet } from "./sheet/filters-sheet";
+import ProductionBulkAddDialog from "./production-bulk-add-dialog";
 
 import ProductionActiveDialog from "./production-active-dialog";
 import ProductionInactiveDialog from "./production-inactive-dialog";
@@ -117,6 +118,7 @@ const showError = (message, id) => {
         { id, position: "top-center" },
     );
 };
+
 const parseCustomFields = (value) => {
     if (!value) return {};
 
@@ -163,6 +165,31 @@ const formatCustomFieldValue = (value) => {
 
     return String(value);
 };
+
+// Unique custom field keys across a list of production records.
+const getCustomFieldKeys = (items) => {
+    const keys = new Set();
+
+    items.forEach((item) =>
+        Object.keys(parseCustomFields(item.customFields)).forEach((key) =>
+            keys.add(key),
+        ),
+    );
+
+    return [...keys];
+};
+
+// Department and staff names come from the production API
+// (departmentNames and staffNames are arrays of text).
+const getDepartmentNames = (item) =>
+    Array.isArray(item?.departmentNames) && item.departmentNames.length
+        ? item.departmentNames.join(", ")
+        : "-";
+
+const getStaffNames = (item) =>
+    Array.isArray(item?.staffNames) && item.staffNames.length
+        ? item.staffNames.join(", ")
+        : "-";
 
 // =======================================================
 // NOTIFICATION
@@ -308,7 +335,7 @@ const ProductionList = () => {
         pageSize: 10,
     });
 
-    const [sorting, setSorting] = useState([{ id: "itemName", desc: true }]);
+    const [sorting, setSorting] = useState([{ id: "productionDate", desc: true }]);
 
     // ===================================================
     // SEARCH AND FILTERS
@@ -317,8 +344,6 @@ const ProductionList = () => {
     const [searchInput, setSearchInput] = useState("");
     const [searchQuery, setSearchQuery] = useState("");
 
-    const [statusFilter, setStatusFilter] = useState("all");
-
     const [createdFrom, setCreatedFrom] = useState("");
     const [createdTo, setCreatedTo] = useState("");
     const [updatedFrom, setUpdatedFrom] = useState("");
@@ -326,6 +351,19 @@ const ProductionList = () => {
 
     const [createdByFilter, setCreatedByFilter] = useState("");
     const [updatedByFilter, setUpdatedByFilter] = useState("");
+
+    const [shiftFilter, setShiftFilter] = useState('all');
+    const [itemFilter, setItemFilter] = useState('all');
+    const [machineFilter, setMachineFilter] = useState('all');
+
+    const [departmentFilters, setDepartmentFilters] = useState([]);
+    const [staffFilters, setStaffFilters] = useState([]);
+
+    const [productionFrom, setProductionFrom] = useState('');
+    const [productionTo, setProductionTo] = useState('');
+
+    const [quantityMin, setQuantityMin] = useState('');
+    const [quantityMax, setQuantityMax] = useState('');
 
     // ===================================================
     // SELECTION
@@ -349,6 +387,9 @@ const ProductionList = () => {
     });
 
     const [checkingDb, setCheckingDb] = useState(false);
+    const [syncing, setSyncing] = useState(false);
+
+    const syncingRef = useRef(false);
 
     // ===================================================
     // CRUD DIALOGS
@@ -361,6 +402,7 @@ const ProductionList = () => {
 
     const [selectedProduction, setSelectedProduction] = useState(null);
     const [deleteLoading, setDeleteLoading] = useState(false);
+    const [bulkAddDialogOpen, setBulkAddDialogOpen] = useState(false);
 
     // ===================================================
     // EMAIL REPORT
@@ -404,6 +446,49 @@ const ProductionList = () => {
             queryKey: ["production"],
         });
     }, [queryClient]);
+
+    // ===================================================
+    // INVENTORY SYNC
+    // ===================================================
+
+    const syncProductions = useCallback(async () => {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+            setIsOnline(false);
+            return null;
+        }
+
+        if (syncingRef.current) return null;
+
+        try {
+            syncingRef.current = true;
+            setSyncing(true);
+
+            const response = await fetch("/api/sync/production-local", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                cache: "no-store",
+            });
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(result?.message || "Production sync failed");
+            }
+
+            window.dispatchEvent(new CustomEvent("notifications-refresh"));
+
+            return result;
+        } catch (error) {
+            console.error("PRODUCTION SYNC ERROR:", error);
+            showError(error.message);
+            return null;
+        } finally {
+            syncingRef.current = false;
+            setSyncing(false);
+        }
+    }, []);
 
     // ===================================================
     // DATABASE STATUS
@@ -456,13 +541,12 @@ const ProductionList = () => {
     // ===================================================
 
     const buildParams = useCallback(
-        (page, limit) =>
-            new URLSearchParams({
+        (page, limit) => {
+            const params = new URLSearchParams({
                 page: String(page),
                 limit: String(limit),
 
                 query: searchQuery || "",
-                status: statusFilter || "all",
 
                 createdFrom: createdFrom || "",
                 createdTo: createdTo || "",
@@ -473,18 +557,42 @@ const ProductionList = () => {
                 createdBy: createdByFilter || "",
                 updatedBy: updatedByFilter || "",
 
-                sort: sorting?.[0]?.id || "itemName",
+                productionFrom: productionFrom || "",
+                productionTo: productionTo || "",
+
+                quantityMin: quantityMin || "",
+                quantityMax: quantityMax || "",
+
+                shiftId: shiftFilter !== "all" ? shiftFilter : "",
+                itemId: itemFilter !== "all" ? itemFilter : "",
+                machineId: machineFilter !== "all" ? machineFilter : "",
+
+                departmentIds: departmentFilters.join(","),
+                staffIds: staffFilters.join(","),
+
+                sort: sorting?.[0]?.id || "productionDate",
                 dir: sorting?.[0]?.desc ? "desc" : "asc",
-            }),
+            });
+
+            return params;
+        },
         [
             searchQuery,
-            statusFilter,
             createdFrom,
             createdTo,
             updatedFrom,
             updatedTo,
             createdByFilter,
             updatedByFilter,
+            productionFrom,
+            productionTo,
+            quantityMin,
+            quantityMax,
+            shiftFilter,
+            itemFilter,
+            machineFilter,
+            departmentFilters,
+            staffFilters,
             sorting,
         ],
     );
@@ -517,13 +625,27 @@ const ProductionList = () => {
             pagination.pageSize,
             sorting,
             searchQuery,
-            statusFilter,
+
             createdFrom,
             createdTo,
             updatedFrom,
             updatedTo,
+
             createdByFilter,
             updatedByFilter,
+
+            productionFrom,
+            productionTo,
+
+            shiftFilter,
+            itemFilter,
+            machineFilter,
+
+            departmentFilters,
+            staffFilters,
+
+            quantityMin,
+            quantityMax,
         ],
         queryFn: fetchProductions,
         staleTime: 0,
@@ -532,23 +654,142 @@ const ProductionList = () => {
     const productions = data?.data || [];
     const totalRecords = Number(data?.pagination?.total || 0);
 
+
     // ===================================================
-    // DYNAMIC CUSTOM FIELD KEYS FROM LOCATION API
+    // PRODUCTION FILTER DROPDOWN DATA
     // ===================================================
 
-    const customFieldKeys = useMemo(() => {
-        const keys = new Set();
+    // Shifts, Items and Machines
+    const { data: dropdownData } = useQuery({
+        queryKey: ["production-filter-dropdowns"],
+        queryFn: async () => {
+            const response = await apiFetch("/api/production?type=dropdowns");
+            const result = await response.json();
 
-        productions.forEach((location) => {
-            const customFields = parseCustomFields(location.customFields);
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || "Failed to load dropdowns");
+            }
 
-            Object.keys(customFields).forEach((key) => {
-                keys.add(key);
-            });
-        });
+            return result.data || {};
+        },
+        staleTime: 5 * 60 * 1000,
+    });
 
-        return Array.from(keys);
-    }, [productions]);
+    const shifts = dropdownData?.shifts || [];
+    const items = dropdownData?.items || [];
+    const machines = dropdownData?.machines || [];
+
+    // Departments
+    const { data: departmentData } = useQuery({
+        queryKey: ["production-filter-departments"],
+        queryFn: async () => {
+            const response = await apiFetch("/api/hr/departments");
+            const result = await response.json();
+
+            if (!response.ok || result.success === false) {
+                throw new Error(result.message || "Failed to load departments");
+            }
+
+            return Array.isArray(result)
+                ? result
+                : result.data || [];
+        },
+        staleTime: 5 * 60 * 1000,
+    });
+
+    // Positions
+    const { data: positionData } = useQuery({
+        queryKey: ["production-filter-positions"],
+        queryFn: async () => {
+            const response = await apiFetch(
+                "/api/hr/Position?page=1&limit=10000&sort=createdAt&dir=desc"
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || result.success === false) {
+                throw new Error(result.message || "Failed to load positions");
+            }
+
+            if (Array.isArray(result)) return result;
+            if (Array.isArray(result.data)) return result.data;
+            if (Array.isArray(result.data?.data)) return result.data.data;
+            if (Array.isArray(result.data?.positions)) return result.data.positions;
+            if (Array.isArray(result.items)) return result.items;
+            if (Array.isArray(result.results)) return result.results;
+
+            return [];
+        },
+        staleTime: 5 * 60 * 1000,
+    });
+
+    const positions = positionData || [];
+
+    const departments = departmentData || [];
+
+    // Staff (separate from email recipient staffList)
+    const { data: filterStaffData } = useQuery({
+        queryKey: ["production-filter-staff", departmentFilters],
+        queryFn: async () => {
+            const params = new URLSearchParams();
+
+            if (departmentFilters.length) {
+                params.set("departmentIds", departmentFilters.join(","));
+            }
+
+            const response = await apiFetch(
+                `/api/production?type=staff&${params.toString()}`
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || "Failed to load staff");
+            }
+
+            return result.data || [];
+        },
+        staleTime: 5 * 60 * 1000,
+    });
+
+    const staff = (filterStaffData || []).map((person) => {
+        const position = positions.find(
+            (item) =>
+                String(item.id) === String(person.positionId)
+        );
+
+        const staffName =
+            person.name ||
+            person.fullName ||
+            [person.firstName, person.lastName]
+                .filter(Boolean)
+                .join(" ") ||
+            person.email ||
+            "Staff member";
+
+        const designation =
+            position?.positionName ||
+            position?.PositionName ||
+            position?.name ||
+            "";
+
+        return {
+            id: person.id,
+            name: designation
+                ? `${staffName} (${designation})`
+                : staffName,
+        };
+    });
+
+    // ===================================================
+    // DYNAMIC CUSTOM FIELD KEYS FROM PRODUCTION API
+    // ===================================================
+
+    const customFieldKeys = useMemo(
+        () => getCustomFieldKeys(productions),
+        [productions],
+    );
+
     // ===================================================
     // SELECTION HELPERS
     // ===================================================
@@ -611,41 +852,55 @@ const ProductionList = () => {
     // ===================================================
 
     const buildProductionExcel = useCallback((items) => {
-        const rows = items.map((item) => ({
-            ID: item.id,
-            "Production Date": formatDate(item.productionDate),
-            Shift: getShiftName(item),
-            "Machine Name": getMachineName(item),
-            "Machine Code": getMachineCode(item),
-            "Item Name": getItemName(item),
-            "Production Quantity": item.productionQuantity ?? "",
-            Unit: getUnitAbbreviation(item) || "-",
-            Remarks: item.remarks || "",
-            Status: getBooleanStatus(item.status) ? "Active" : "Inactive",
-            "Created Date": formatDate(item.createdAt),
-            "Created By": item.createdByName || "-",
-            "Updated Date": formatDate(item.updatedAt),
-            "Updated By": item.updatedByName || "-",
-        }));
+        const customKeys = getCustomFieldKeys(items);
+
+        const rows = items.map((item) => {
+            const customFields = parseCustomFields(item.customFields);
+
+            const customFieldColumns = Object.fromEntries(
+                customKeys.map((key) => [
+                    formatCustomFieldLabel(key),
+                    formatCustomFieldValue(customFields[key]),
+                ]),
+            );
+
+            return {
+                // ID: item.id,
+                "Production Date": formatDate(item.productionDate),
+                Shift: getShiftName(item),
+                "Machine": getMachineName(item),
+                // "Machine Code": getMachineCode(item),
+                "Item": getItemName(item),
+                "Production Quantity": `${item.productionQuantity ?? 0} ${getUnitAbbreviation(item)}`.trim(),
+                // Unit: getUnitAbbreviation(item) || "-",
+                Department: getDepartmentNames(item),
+                Staff: getStaffNames(item),
+                Remarks: item.remarks || "",
+
+                // Custom fields have separate column names
+                ...customFieldColumns,
+
+                "Created Date": formatDate(item.createdAt),
+                "Created By": item.createdByName || "-",
+                "Updated Date": formatDate(item.updatedAt),
+                "Updated By": item.updatedByName || "-",
+            };
+        });
 
         const worksheet = XLSX.utils.json_to_sheet(rows);
 
-        worksheet["!cols"] = [
-            { wch: 15 },
-            { wch: 18 },
-            { wch: 20 },
-            { wch: 24 },
-            { wch: 18 },
-            { wch: 28 },
-            { wch: 20 },
-            { wch: 10 },
-            { wch: 30 },
-            { wch: 14 },
-            { wch: 18 },
-            { wch: 22 },
-            { wch: 18 },
-            { wch: 22 },
-        ];
+        const headers = Object.keys(rows[0] || {});
+
+        worksheet["!cols"] = headers.map((header) => ({
+            wch: Math.min(
+                40,
+                Math.max(
+                    12,
+                    header.length + 2,
+                    ...rows.map((row) => String(row[header] ?? "").length + 2),
+                ),
+            ),
+        }));
 
         const workbook = XLSX.utils.book_new();
 
@@ -706,24 +961,39 @@ const ProductionList = () => {
                 return;
             }
 
+            const customKeys = getCustomFieldKeys(items);
+
             const rows = items
-                .map(
-                    (item) => `
+                .map((item) => {
+                    const customFields = parseCustomFields(item.customFields);
+
+                    return `
                 <tr>
                     <td>${escapeHtml(formatDate(item.productionDate))}</td>
                     <td>${escapeHtml(getShiftName(item))}</td>
                     <td>${escapeHtml(getMachineName(item))}</td>
                     <td>${escapeHtml(getItemName(item))}</td>
                     <td>${escapeHtml(item.productionQuantity ?? "-")} ${escapeHtml(getUnitAbbreviation(item))}</td>
+                    <td>${escapeHtml(getDepartmentNames(item))}</td>
+                    <td>${escapeHtml(getStaffNames(item))}</td>
                     <td>${escapeHtml(item.remarks || "-")}</td>
-                    <td>${getBooleanStatus(item.status) ? "Active" : "Inactive"}</td>
+                    ${customKeys
+                            .map(
+                                (key) =>
+                                    `<td>${escapeHtml(formatCustomFieldValue(customFields[key]))}</td>`,
+                            )
+                            .join("")}
                     <td>${escapeHtml(formatDate(item.createdAt))}</td>
                     <td>${escapeHtml(item.createdByName || "-")}</td>
                     <td>${escapeHtml(formatDate(item.updatedAt))}</td>
                     <td>${escapeHtml(item.updatedByName || "-")}</td>
                 </tr>
-            `,
-                )
+            `;
+                })
+                .join("");
+
+            const customHeaders = customKeys
+                .map((key) => `<th>${escapeHtml(formatCustomFieldLabel(key))}</th>`)
                 .join("");
 
             const printWindow = window.open("", "_blank", "width=1400,height=800");
@@ -784,8 +1054,10 @@ const ProductionList = () => {
                                     <th>Machine</th>
                                     <th>Item</th>
                                     <th>Production Quantity</th>
+                                    <th>Department</th>
+                                    <th>Staff</th>
                                     <th>Remarks</th>
-                                    <th>Status</th>
+                                    ${customHeaders}
                                     <th>Created Date</th>
                                     <th>Created By</th>
                                     <th>Updated Date</th>
@@ -816,19 +1088,16 @@ const ProductionList = () => {
     // SEARCH
     // ===================================================
 
-    const handleSearch = useCallback(
-        (event) => {
-            event?.preventDefault();
+    const handleSearch = useCallback((value) => {
+        setSearchInput(value);
 
-            setPagination((prev) => ({
-                ...prev,
-                pageIndex: 0,
-            }));
+        setPagination((prev) => ({
+            ...prev,
+            pageIndex: 0,
+        }));
 
-            setSearchQuery(searchInput.trim());
-        },
-        [searchInput],
-    );
+        setSearchQuery(value.trim());
+    }, []);
 
     // ===================================================
     // FILTER RESET AND SELECTION RESET
@@ -839,13 +1108,27 @@ const ProductionList = () => {
             prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 },
         );
     }, [
-        statusFilter,
         createdFrom,
         createdTo,
         updatedFrom,
         updatedTo,
+
         createdByFilter,
         updatedByFilter,
+
+        productionFrom,
+        productionTo,
+
+        shiftFilter,
+        itemFilter,
+        machineFilter,
+
+        departmentFilters,
+        staffFilters,
+
+        quantityMin,
+        quantityMax,
+
         searchQuery,
     ]);
 
@@ -854,14 +1137,29 @@ const ProductionList = () => {
     }, [
         pagination.pageIndex,
         pagination.pageSize,
+
         searchQuery,
-        statusFilter,
+
         createdFrom,
         createdTo,
         updatedFrom,
         updatedTo,
+
         createdByFilter,
         updatedByFilter,
+
+        productionFrom,
+        productionTo,
+
+        shiftFilter,
+        itemFilter,
+        machineFilter,
+
+        departmentFilters,
+        staffFilters,
+
+        quantityMin,
+        quantityMax,
     ]);
 
     // ===================================================
@@ -913,6 +1211,7 @@ const ProductionList = () => {
 
             setSelectedProduction(null);
 
+            await syncProductions();
             await refreshProductions();
         } catch (error) {
             console.error("PRODUCTION DELETE ERROR:", error);
@@ -920,7 +1219,7 @@ const ProductionList = () => {
         } finally {
             setDeleteLoading(false);
         }
-    }, [selectedProduction, deleteLoading, refreshProductions]);
+    }, [selectedProduction, deleteLoading, refreshProductions, syncProductions]);
 
     // ===================================================
     // COPY PRODUCTION
@@ -987,6 +1286,14 @@ const ProductionList = () => {
             return;
         }
 
+        const departmentIds = Array.isArray(copySourceItem.departmentIds)
+            ? copySourceItem.departmentIds
+            : [];
+
+        const staffIds = Array.isArray(copySourceItem.staffIds)
+            ? copySourceItem.staffIds
+            : [];
+
         const quantity = Number(copySourceItem.productionQuantity ?? 0);
 
         if (!Number.isFinite(quantity) || quantity < 0) {
@@ -1009,14 +1316,29 @@ const ProductionList = () => {
                     itemId: String(itemId),
                     productionQuantity: quantity,
                     remarks: copySourceItem.remarks || "",
-                    status: getBooleanStatus(copySourceItem.status),
+                    // status: getBooleanStatus(copySourceItem.status),
+                    departmentIds,
+                    staffIds,
+                    customFields: parseCustomFields(copySourceItem.customFields),
                 }),
             });
 
             const result = await response.json();
 
             if (!response.ok || !result.success) {
-                throw new Error(result.message || "Failed to copy production.");
+                const message = result.message || "Failed to copy production.";
+
+                if (
+                    message.toLowerCase().includes("already added") ||
+                    message.toLowerCase().includes("already exists") ||
+                    message.toLowerCase().includes("duplicate")
+                ) {
+                    throw new Error(
+                        "This item is already added for the selected production date. Please select another date.",
+                    );
+                }
+
+                throw new Error(message);
             }
 
             showSuccess("Production copied successfully.");
@@ -1031,6 +1353,7 @@ const ProductionList = () => {
 
             closeCopyDialog();
 
+            await syncProductions();
             await refreshProductions();
         } catch (error) {
             console.error("PRODUCTION COPY ERROR:", error);
@@ -1044,106 +1367,8 @@ const ProductionList = () => {
         copyLoading,
         closeCopyDialog,
         refreshProductions,
+        syncProductions,
     ]);
-
-    // ===================================================
-    // SINGLE PRODUCTION STATUS
-    // ===================================================
-
-    const handleToggleProductionStatus = useCallback(
-        async (item) => {
-            const nextStatus = !Boolean(item.status);
-
-            try {
-                const response = await apiFetch("/api/production", {
-                    method: "PATCH",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        id: item.id,
-                        status: nextStatus,
-                    }),
-                });
-
-                const result = await response.json();
-
-                if (!response.ok || !result.success) {
-                    throw new Error(result.message || "Status update failed");
-                }
-
-                showSuccess(
-                    `${getItemName(item)} marked ${nextStatus ? "active" : "inactive"}`,
-                    "production-status",
-                );
-
-                await refreshProductions();
-            } catch (error) {
-                console.error("PRODUCTION STATUS ERROR:", error);
-                showError(error.message);
-            }
-        },
-        [refreshProductions],
-    );
-
-    // ===================================================
-    // BULK STATUS
-    // ===================================================
-
-    const handleBulkStatus = useCallback(
-        async (status) => {
-            if (!selectedIds.length) {
-                showError("Select at least one production record");
-                return;
-            }
-
-            if (!(canManage || canEdit)) {
-                showError("You do not have permission to change production status");
-
-                return;
-            }
-
-            const idsToUpdate = [...selectedIds];
-
-            try {
-                setBulkLoading(true);
-
-                const response = await apiFetch("/api/production", {
-                    method: "PATCH",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        ids: idsToUpdate,
-                        status,
-                    }),
-                });
-
-                const result = await response.json();
-
-                if (!response.ok || !result.success) {
-                    throw new Error(result.message || "Bulk status update failed.");
-                }
-
-                showSuccess(
-                    `${result.count ?? idsToUpdate.length} production record(s) marked ${status ? "active" : "inactive"}`,
-                    "production-status-update",
-                );
-
-                setActiveDialogOpen(false);
-                setInactiveDialogOpen(false);
-                setSelectedIds([]);
-
-                await refreshProductions();
-            } catch (error) {
-                console.error("BULK PRODUCTION STATUS ERROR:", error);
-                showError(error.message);
-            } finally {
-                setBulkLoading(false);
-            }
-        },
-        [selectedIds, canManage, canEdit, refreshProductions],
-    );
 
     // ===================================================
     // BULK DELETE
@@ -1196,6 +1421,7 @@ const ProductionList = () => {
             setBulkDeleteDialogOpen(false);
             setSelectedIds([]);
 
+            await syncProductions();
             await refreshProductions();
         } catch (error) {
             console.error("BULK PRODUCTION DELETE ERROR:", error);
@@ -1203,7 +1429,7 @@ const ProductionList = () => {
         } finally {
             setBulkLoading(false);
         }
-    }, [selectedIds, bulkLoading, refreshProductions]);
+    }, [selectedIds, bulkLoading, refreshProductions, syncProductions]);
 
     // ===================================================
     // EMAIL DIALOG
@@ -1221,7 +1447,7 @@ const ProductionList = () => {
                 "",
                 "Please find the Production report for your review.",
                 "",
-                "The report includes the production date, shift, machine, item, quantity, status, and creation and update details.",
+                "The report includes the production date, item, machine, department, shift,staff, quantity and custom fields creation and update details.",
                 "",
                 "Please review the information and let us know if any corrections are required.",
                 "",
@@ -1309,13 +1535,27 @@ const ProductionList = () => {
                     selectedIds,
                     filters: {
                         query: searchQuery,
-                        status: statusFilter,
+
                         createdFrom,
                         createdTo,
                         updatedFrom,
                         updatedTo,
+
                         createdBy: createdByFilter,
                         updatedBy: updatedByFilter,
+
+                        productionFrom,
+                        productionTo,
+
+                        shiftId: shiftFilter,
+                        itemId: itemFilter,
+                        machineId: machineFilter,
+
+                        departmentIds: departmentFilters,
+                        staffIds: staffFilters,
+
+                        quantityMin,
+                        quantityMax,
                     },
                 }),
             });
@@ -1349,7 +1589,6 @@ const ProductionList = () => {
         attachExcel,
         selectedIds,
         searchQuery,
-        statusFilter,
         createdFrom,
         createdTo,
         updatedFrom,
@@ -1438,6 +1677,7 @@ const ProductionList = () => {
             setIsOnline(true);
 
             await checkDbStatus();
+            await syncProductions();
             await refreshProductions();
         };
 
@@ -1458,7 +1698,7 @@ const ProductionList = () => {
             window.removeEventListener("online", handleOnline);
             window.removeEventListener("offline", handleOffline);
         };
-    }, [checkDbStatus, refreshProductions]);
+    }, [checkDbStatus, syncProductions, refreshProductions]);
 
     useEffect(() => {
         void checkDbStatus();
@@ -1538,9 +1778,10 @@ const ProductionList = () => {
                     headerTitle: "Production Date",
                 },
 
-                cell: ({ row }) => formatDate(row.original.productionDate),
+                cell: ({ row }) => <span>{formatDate(row.original.productionDate)}</span>,
 
                 size: 160,
+                enableSorting: true,
             },
 
             {
@@ -1560,6 +1801,24 @@ const ProductionList = () => {
             },
 
             {
+                accessorKey: "itemName",
+                id: "itemName",
+
+                header: ({ column }) => (
+                    <DataGridColumnHeader title="Item" column={column} visibility />
+                ),
+                meta: {
+                    headerTitle: "Item",
+                },
+
+                cell: ({ row }) => (
+                    <span className="font-medium">{getItemName(row.original)}</span>
+                ),
+
+                size: 200,
+            },
+
+            {
                 accessorKey: "machineName",
                 id: "machineName",
 
@@ -1576,21 +1835,55 @@ const ProductionList = () => {
             },
 
             {
-                accessorKey: "itemName",
-                id: "itemName",
+                accessorKey: "departmentNames",
+                id: "departmentNames",
 
                 header: ({ column }) => (
-                    <DataGridColumnHeader title="Item" column={column} visibility />
+                    <DataGridColumnHeader
+                        title="Department"
+                        column={column}
+                        visibility
+                    />
                 ),
                 meta: {
-                    headerTitle: "Item",
+                    headerTitle: "Department",
                 },
 
                 cell: ({ row }) => (
-                    <span className="font-medium">{getItemName(row.original)}</span>
+                    <span
+                        className="block max-w-[220px] truncate"
+                        title={getDepartmentNames(row.original)}
+                    >
+                        {getDepartmentNames(row.original)}
+                    </span>
                 ),
 
                 size: 200,
+                // enableSorting: false,
+            },
+
+            {
+                accessorKey: "staffNames",
+                id: "staffNames",
+
+                header: ({ column }) => (
+                    <DataGridColumnHeader title="Staff" column={column} visibility />
+                ),
+                meta: {
+                    headerTitle: "Staff",
+                },
+
+                cell: ({ row }) => (
+                    <span
+                        className="block max-w-[260px] truncate"
+                        title={getStaffNames(row.original)}
+                    >
+                        {getStaffNames(row.original)}
+                    </span>
+                ),
+
+                size: 220,
+                // enableSorting: false,
             },
 
             {
@@ -1654,7 +1947,7 @@ const ProductionList = () => {
                 },
                 cell: ({ row }) => {
                     const customFields = parseCustomFields(
-                        row.original.customFields
+                        row.original.customFields,
                     );
 
                     return (
@@ -1667,34 +1960,34 @@ const ProductionList = () => {
                     );
                 },
                 size: 180,
-                enableSorting: false,
+                enableSorting: true,
             })),
 
-            {
-                accessorKey: "status",
-                id: "status",
+            // {
+            //     accessorKey: "status",
+            //     id: "status",
 
-                header: ({ column }) => (
-                    <DataGridColumnHeader title="Status" column={column} visibility />
-                ),
-                meta: {
-                    headerTitle: "Status",
-                },
+            //     header: ({ column }) => (
+            //         <DataGridColumnHeader title="Status" column={column} visibility />
+            //     ),
+            //     meta: {
+            //         headerTitle: "Status",
+            //     },
 
-                cell: ({ row }) => (
-                    <span
-                        className={
-                            row.original.status
-                                ? "font-medium text-green-600"
-                                : "font-medium text-red-600"
-                        }
-                    >
-                        {row.original.status ? "Active" : "Inactive"}
-                    </span>
-                ),
+            //     cell: ({ row }) => (
+            //         <span
+            //             className={
+            //                 row.original.status
+            //                     ? "font-medium text-green-600"
+            //                     : "font-medium text-red-600"
+            //             }
+            //         >
+            //             {row.original.status ? "Active" : "Inactive"}
+            //         </span>
+            //     ),
 
-                size: 110,
-            },
+            //     size: 110,
+            // },
 
             {
                 accessorKey: "createdAt",
@@ -1726,7 +2019,7 @@ const ProductionList = () => {
                 cell: ({ row }) => <span>{row.original.createdByName || "-"}</span>,
 
                 size: 180,
-                enableSorting: false,
+                enableSorting: true,
 
                 meta: {
                     headerTitle: "Created By",
@@ -1764,7 +2057,7 @@ const ProductionList = () => {
                 cell: ({ row }) => <span>{row.original.updatedByName || "-"}</span>,
 
                 size: 180,
-                enableSorting: false,
+                enableSorting: true,
 
                 meta: {
                     headerTitle: "Updated By",
@@ -1826,19 +2119,6 @@ const ProductionList = () => {
                                     </DropdownMenuItem>
                                 )}
 
-                                {(canManage || canEdit) && (
-                                    <DropdownMenuItem
-                                        onClick={() => void handleToggleProductionStatus(item)}
-                                    >
-                                        {item.status ? (
-                                            <XCircle className="mr-2 size-4" />
-                                        ) : (
-                                            <CheckCircle className="mr-2 size-4" />
-                                        )}
-                                        Mark {item.status ? "Inactive" : "Active"}
-                                    </DropdownMenuItem>
-                                )}
-
                                 {canDelete && (
                                     <>
                                         <DropdownMenuSeparator />
@@ -1861,6 +2141,7 @@ const ProductionList = () => {
         [
             allCurrentPageSelected,
             productions,
+            customFieldKeys,
             selectedIds,
             bulkLoading,
             toggleCurrentPageSelection,
@@ -1870,7 +2151,6 @@ const ProductionList = () => {
             canManage,
             canDelete,
             handleCopyProduction,
-            handleToggleProductionStatus,
             handleDelete,
         ],
     );
@@ -1907,19 +2187,19 @@ const ProductionList = () => {
     const renderToolbar = () => (
         <CardHeader className="flex-col flex-wrap items-stretch gap-3 py-5 sm:flex-row sm:items-center">
             <div className="flex w-full items-center gap-2 sm:w-auto">
-                <div className="relative flex-1 sm:w-[250px] sm:flex-none">
+                {/* SEARCH */}
+                <form
+                    className="relative flex w-full sm:w-64"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        handleSearch(searchInput);
+                    }}
+                >
                     <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-
                     <Input
-                        type="text"
                         placeholder="Search production"
                         value={searchInput}
                         onChange={(event) => setSearchInput(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                                handleSearch(event);
-                            }
-                        }}
                         className="w-full pl-9 pr-9"
                         autoComplete="off"
                     />
@@ -1927,22 +2207,14 @@ const ProductionList = () => {
                     {searchInput.length > 0 && (
                         <button
                             type="button"
-                            aria-label="Clear search input"
+                            aria-label="Clear search"
                             className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                            onClick={() => {
-                                setSearchInput("");
-                                setSearchQuery("");
-
-                                setPagination((prev) => ({
-                                    ...prev,
-                                    pageIndex: 0,
-                                }));
-                            }}
+                            onClick={() => handleSearch("")}
                         >
                             <X className="size-4" />
                         </button>
                     )}
-                </div>
+                </form>
 
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -1955,51 +2227,13 @@ const ProductionList = () => {
                     </TooltipTrigger>
 
                     <TooltipContent>
-                        <p>Search by item name, machine name, or remarks.</p>
+                        <p>Search by remarks or custom fields.</p>
                     </TooltipContent>
                 </Tooltip>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-                {selectedIds.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                        {(canManage || canEdit) && (
-                            <>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    disabled={bulkLoading}
-                                    onClick={() => setActiveDialogOpen(true)}
-                                >
-                                    <CheckCircle className="mr-2 size-4" />
-                                    {selectedIds.length} Mark Active
-                                </Button>
 
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    disabled={bulkLoading}
-                                    onClick={() => setInactiveDialogOpen(true)}
-                                >
-                                    <XCircle className="mr-2 size-4" />
-                                    {selectedIds.length} Mark Inactive
-                                </Button>
-                            </>
-                        )}
-
-                        {canDelete && (
-                            <Button
-                                type="button"
-                                variant="destructive"
-                                disabled={bulkLoading}
-                                onClick={handleBulkDelete}
-                            >
-                                <Trash2 className="mr-2 size-4" />
-                                {selectedIds.length} Delete Selected
-                            </Button>
-                        )}
-                    </div>
-                )}
 
                 <div
                     className="flex h-9 items-center gap-2 rounded-md border bg-background px-3"
@@ -2031,7 +2265,7 @@ const ProductionList = () => {
                         variant="ghost"
                         size="sm"
                         className="size-7"
-                        disabled={checkingDb}
+                        disabled={checkingDb || syncing}
                         onClick={() => void checkDbStatus()}
                         aria-label="Refresh database connection status"
                     >
@@ -2042,11 +2276,35 @@ const ProductionList = () => {
                 </div>
 
                 {canManage && (
-                    <Button type="button" onClick={() => setAddDialogOpen(true)}>
-                        <Plus className="mr-2 size-4" />
-                        Add Production
-                    </Button>
+                    <>
+                        <Button
+                            type="button"
+                            // variant="outline"
+                            onClick={() => setBulkAddDialogOpen(true)}
+                        >
+                            <Plus className="mr-2 size-4" />
+                            Bulk Entry
+                        </Button>
+
+                        <Button
+                            type="button"
+                            onClick={() => setAddDialogOpen(true)}
+                        >
+                            <Plus className="mr-2 size-4" />
+                            Add Production
+                        </Button>
+                    </>
                 )}
+
+                <DataGridColumnVisibility
+                    table={table}
+                    trigger={
+                        <Button variant="outline">
+                            <Settings2 />
+                            Columns
+                        </Button>
+                    }
+                />
 
                 <ProductionClientFiltersSheet
                     trigger={
@@ -2055,8 +2313,6 @@ const ProductionList = () => {
                             Filter
                         </Button>
                     }
-                    statusFilter={statusFilter}
-                    setStatusFilter={setStatusFilter}
                     createdFrom={createdFrom}
                     setCreatedFrom={setCreatedFrom}
                     createdTo={createdTo}
@@ -2072,23 +2328,81 @@ const ProductionList = () => {
                     searchInput={searchInput}
                     setSearchInput={setSearchInput}
                     handleSearch={handleSearch}
+
+                    shifts={shifts.map((item) => ({
+                        id: item.id,
+                        name: item.name || item.shiftName || "-",
+                        inTime: item.inTime,
+                        outTime: item.outTime,
+                    }))}
+
+                    items={items.map((item) => ({
+                        id: item.id,
+                        name: item.ItemName || "-",
+                    }))}
+
+                    machines={machines.map((item) => ({
+                        id: item.id,
+                        name: item.machineName || "-",
+                    }))}
+
+                    departments={departments.map((item) => ({
+                        id: item.id,
+                        name: item.departmentName || item.name || "-",
+                    }))}
+
+                    staff={staff}
+                    shiftFilter={shiftFilter}
+                    setShiftFilter={setShiftFilter}
+
+                    itemFilter={itemFilter}
+                    setItemFilter={setItemFilter}
+
+                    machineFilter={machineFilter}
+                    setMachineFilter={setMachineFilter}
+
+                    departmentFilters={departmentFilters}
+                    setDepartmentFilters={setDepartmentFilters}
+
+                    staffFilters={staffFilters}
+                    setStaffFilters={setStaffFilters}
+
+                    productionFrom={productionFrom}
+                    setProductionFrom={setProductionFrom}
+
+                    productionTo={productionTo}
+                    setProductionTo={setProductionTo}
+
+                    quantityMin={quantityMin}
+                    setQuantityMin={setQuantityMin}
+
+                    quantityMax={quantityMax}
+                    setQuantityMax={setQuantityMax}
                 />
 
-                <DataGridColumnVisibility
-                    table={table}
-                    trigger={
-                        <Button variant="outline">
-                            <Settings2 />
-                            Columns
-                        </Button>
-                    }
-                />
+            </div>
+            <div className="w-full">
+                {selectedIds.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                        {canDelete && (
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                disabled={bulkLoading}
+                                onClick={handleBulkDelete}
+                            >
+                                <Trash2 className="mr-2 size-4" />
+                                {selectedIds.length} Delete Selected
+                            </Button>
+                        )}
+                    </div>
+                )}
             </div>
         </CardHeader>
     );
 
     // ===================================================
-    // ACCESS DENIED
+    // ACCESS DENIED 
     // ===================================================
 
     if (!canView) {
@@ -2131,9 +2445,10 @@ const ProductionList = () => {
                     {renderToolbar()}
 
                     <CardTable>
-                        <ScrollArea>
+                        <ScrollArea className="w-full whitespace-nowrap rounded-md">
                             <DataGridTable />
-                            <ScrollBar orientation="horizontal" />
+                            <ScrollBar orientation="horizontal" className="h-2.5 bg-muted [&>div]:bg-gray-400" />
+                            <ScrollBar orientation="vertical" className="w-2.5 [&>div]:bg-gray-400" />
                         </ScrollArea>
                     </CardTable>
 
@@ -2147,6 +2462,7 @@ const ProductionList = () => {
             <ProductionAddDialog
                 open={addDialogOpen}
                 closeDialog={() => setAddDialogOpen(false)}
+                productions={productions}
                 onSuccess={async (newProduction) => {
                     setAddDialogOpen(false);
 
@@ -2159,7 +2475,35 @@ const ProductionList = () => {
                         productionId: newProduction?.id,
                         entityName: itemName,
                     });
+                    await syncProductions();
+                    await refreshProductions();
+                }}
+            />
 
+            {/* BULK ADD PRODUCTION */}
+            <ProductionBulkAddDialog
+                open={bulkAddDialogOpen}
+                closeDialog={() => setBulkAddDialogOpen(false)}
+                onSuccess={async (newProductions) => {
+                    // setBulkAddDialogOpen(false);
+
+                    const records = Array.isArray(newProductions)
+                        ? newProductions
+                        : [];
+
+                    for (const production of records) {
+                        const itemName = getItemName(production);
+
+                        await createProductionNotification({
+                            action: "created",
+                            title: "New Production Created",
+                            message: `Production record for ${itemName} has been created.`,
+                            productionId: production?.id,
+                            entityName: itemName,
+                        });
+                    }
+
+                    await syncProductions();
                     await refreshProductions();
                 }}
             />
@@ -2178,6 +2522,7 @@ const ProductionList = () => {
             <ProductionEditDialog
                 open={editDialogOpen}
                 item={selectedProduction}
+                productions={productions}
                 closeDialog={() => {
                     setEditDialogOpen(false);
                     setSelectedProduction(null);
@@ -2195,7 +2540,7 @@ const ProductionList = () => {
                             updatedProduction?.id || selectedProduction?.id,
                         entityName: itemName,
                     });
-
+                    await syncProductions();
                     await refreshProductions();
                 }}
             />
@@ -2293,78 +2638,9 @@ const ProductionList = () => {
                                 )}
                             </div>
 
-                            <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">
-                                        Original Date
-                                    </span>
-
-                                    <span className="text-sm font-medium">
-                                        {formatDate(copySourceItem.productionDate)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">Shift</span>
-
-                                    <span className="text-right text-sm font-medium">
-                                        {getShiftName(copySourceItem)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">Machine</span>
-
-                                    <span className="text-right text-sm font-medium">
-                                        {getMachineName(copySourceItem)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">Item</span>
-
-                                    <span className="text-right text-sm font-medium">
-                                        {getItemName(copySourceItem)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">
-                                        Production Quantity
-                                    </span>
-
-                                    <span className="text-sm font-medium">
-                                        {copySourceItem.productionQuantity ?? 0}{" "}
-                                        {getUnitAbbreviation(copySourceItem)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-muted-foreground">Status</span>
-
-                                    <span className="text-sm font-medium">
-                                        {getBooleanStatus(copySourceItem.status)
-                                            ? "Active"
-                                            : "Inactive"}
-                                    </span>
-                                </div>
-
-                                {copySourceItem.remarks && (
-                                    <div className="space-y-1 border-t pt-3">
-                                        <span className="text-sm text-muted-foreground">
-                                            Remarks
-                                        </span>
-
-                                        <p className="text-sm font-medium">
-                                            {copySourceItem.remarks}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
                             <p className="text-xs text-muted-foreground">
-                                Only the production date can be changed. Shift, machine,
-                                item, quantity, remarks and status will remain the same.
+                                Only the production date can be changed. Shift, item, machine, department,
+                                staff, quantity, remarks and custom fields will remain the same.
                             </p>
                         </form>
                     )}
@@ -2390,24 +2666,6 @@ const ProductionList = () => {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-
-            {/* BULK ACTIVE */}
-            <ProductionActiveDialog
-                open={activeDialogOpen}
-                onOpenChange={setActiveDialogOpen}
-                selectedCount={selectedIds.length}
-                loading={bulkLoading}
-                onConfirm={() => handleBulkStatus(true)}
-            />
-
-            {/* BULK INACTIVE */}
-            <ProductionInactiveDialog
-                open={inactiveDialogOpen}
-                onOpenChange={setInactiveDialogOpen}
-                selectedCount={selectedIds.length}
-                loading={bulkLoading}
-                onConfirm={() => handleBulkStatus(false)}
-            />
 
             {/* BULK DELETE */}
             <ProductionsDeleteDialog
