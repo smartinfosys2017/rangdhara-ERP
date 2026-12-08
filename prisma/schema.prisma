@@ -1812,17 +1812,51 @@ model Production {
 }
 
 model CustomFieldModuleSelection {
-  id             String   @id @default(cuid())
-  moduleKey      String // remove @unique
+  id String @id @default(cuid())
+
+  moduleKey      String
   recordKey      String   @default("")
+  roleId         String   @default("")
   selectedFields String[] @default([])
+  requiredFields String[] @default([])
+  createdBy      String?
+  updatedBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  createdBy String?
-  updatedBy String?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([moduleKey, recordKey]) // add this
+  @@unique([moduleKey, recordKey, roleId])
+  @@index([roleId])
   @@map("custom_field_module_selection")
+}
+
+model Document {
+  id                  String    @id @default(uuid())
+  isCategory          Boolean   @default(false)
+  parentId            String?
+  categoryId          String?
+  documentTitle       String    @db.VarChar(255)
+  documentNumber      String?   @db.VarChar(100)
+  documentDescription String?   @db.Text
+  issueDate           DateTime?
+  validUntil          DateTime?
+  attachments         Json?     @default("[]")
+  customFields        Json?     @default("{}")
+  tags                String[]  @default([])
+  status              Boolean   @default(true)
+  isDefault           Boolean   @default(false)
+  createby            String?
+  updateby            String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+  lastSyncAt          DateTime?
+
+  @@index([parentId])
+  @@index([categoryId])
+  @@index([documentTitle])
+  @@index([documentNumber])
+  @@index([isCategory])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("documents")
 }

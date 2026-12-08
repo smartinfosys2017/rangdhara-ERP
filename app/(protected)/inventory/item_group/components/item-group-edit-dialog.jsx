@@ -44,7 +44,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import ItemGroupCustomFields, {
   validateRequiredCustomFields,
 } from "../../custom-fields/import-custom-fields";
-
+import { SelectSearch } from "@/components/ui/select-search";
 // =======================================================
 // CONSTANTS
 // =======================================================
@@ -622,139 +622,54 @@ export default function ItemGroupEditDialog({
               Parent Category
             </label>
 
-            <Popover
-              open={parentDropdownOpen}
-              onOpenChange={(value) => {
-                setParentDropdownOpen(value);
-
-                if (!value) {
-                  setParentSearch("");
-                }
+            <SelectSearch
+              options={[
+                {
+                  value: "",
+                  label: "Root (No Parent)",
+                },
+                ...categories.map((category) => ({
+                  value: String(category.id),
+                  label: `${"— ".repeat(category.level || 0)}${category.groupName}`,
+                  disabled: false,
+                })),
+              ]}
+              value={form.parentId ? String(form.parentId) : ""}
+              onValueChange={(value) => {
+                handleParentSelect(value || null);
               }}
-            >
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={parentDropdownOpen}
-                  disabled={categoriesLoading}
-                  className="w-full justify-between font-normal"
-                >
-                  <span className="truncate">
-                    {categoriesLoading
-                      ? "Loading categories..."
-                      : form.parentId
-                        ? selectedParent?.groupName ||
-                        "Select parent category"
-                        : "Root (No Parent)"}
-                  </span>
+              placeholder={
+                categoriesLoading
+                  ? "Loading categories..."
+                  : "Root (No Parent)"
+              }
+              searchPlaceholder="Search category..."
+              emptyMessage={
+                categoriesLoading
+                  ? "Loading categories..."
+                  : "No categories found."
+              }
+              disabled={categoriesLoading}
+              triggerClassName="w-full"
+            />
 
-                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
+            {loadingMoreCategories && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Loading more categories...
+              </p>
+            )}
 
-              <PopoverContent
-                align="start"
-                className="w-[var(--radix-popover-trigger-width)] p-0"
-              >
-                {/* SEARCH */}
+            {!hasMoreCategories && categories.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                All categories loaded.
+              </p>
+            )}
 
-                <div className="flex items-center border-b px-3">
-                  <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
-
-                  <Input
-                    value={parentSearch}
-                    onChange={(e) => setParentSearch(e.target.value)}
-                    placeholder="Search category..."
-                    className="h-10 border-0 shadow-none focus-visible:ring-0"
-                  />
-                </div>
-
-                {/* SCROLLABLE CATEGORY LIST */}
-
-                <div
-                  className="max-h-56 overflow-y-auto overscroll-contain"
-                  onScroll={handleCategoryScroll}
-                >
-                  <div className="p-1">
-                    {/* ROOT CATEGORY */}
-
-                    <button
-                      type="button"
-                      onClick={() => handleParentSelect(null)}
-                      className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
-                    >
-                      <span>Root (No Parent)</span>
-
-                      {!form.parentId && <Check className="h-4 w-4" />}
-                    </button>
-
-                    {/* CATEGORY OPTIONS */}
-
-                    {filteredParentOptions.length > 0 ? (
-                      filteredParentOptions.map((category) => (
-                        <button
-                          key={category.id}
-                          type="button"
-                          onClick={() => handleParentSelect(category.id)}
-                          className="flex w-full items-center justify-between rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                        >
-                          <span
-                            className="truncate"
-                            style={{
-                              paddingLeft: `${category.level * 16}px`,
-                            }}
-                          >
-                            {category.level > 0 && (
-                              <span className="mr-1 text-muted-foreground">
-                                {Array(category.level).fill("—").join(" ")}
-                              </span>
-                            )}
-
-                            {category.groupName}
-                          </span>
-
-                          {form.parentId === category.id && (
-                            <Check className="ml-2 h-4 w-4 shrink-0" />
-                          )}
-                        </button>
-                      ))
-                    ) : (
-                      <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                        {categoriesLoading
-                          ? "Loading categories..."
-                          : "No categories found."}
-                      </p>
-                    )}
-
-                    {/* LOADING MORE */}
-
-                    {loadingMoreCategories && (
-                      <p className="py-3 text-center text-xs text-muted-foreground">
-                        Loading more categories...
-                      </p>
-                    )}
-
-                    {/* END OF LIST */}
-
-                    {!hasMoreCategories && categories.length > 0 && (
-                      <p className="py-3 text-center text-xs text-muted-foreground">
-                        All categories loaded.
-                      </p>
-                    )}
-
-                    {/* EMPTY STATE */}
-
-                    {!categoriesLoading && categories.length === 0 && (
-                      <p className="px-3 py-4 text-center text-sm text-muted-foreground">
-                        No categories available.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </PopoverContent>
-            </Popover>
+            {!categoriesLoading && categories.length === 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                No categories available.
+              </p>
+            )}
 
             {errors.parentId && (
               <p className="mt-1 text-xs text-destructive">

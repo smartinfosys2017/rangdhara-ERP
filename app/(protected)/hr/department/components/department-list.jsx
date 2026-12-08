@@ -38,6 +38,7 @@ import { formatDate } from "@/lib/helpers";
 import { can } from "@/lib/permissions";
 
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
@@ -129,6 +130,29 @@ const formatCustomFieldValue = (value) => {
   }
 
   return String(value);
+};
+
+const formatDepartmentRoles = (department) => {
+  const names = (department?.roles || [])
+    .map((role) => role?.name)
+    .filter(Boolean);
+
+  return names.length ? names.join(", ") : "-";
+};
+
+const formatDepartmentStaff = (department) => {
+  const names = (department?.staff || [])
+    .map(
+      (person) =>
+        person?.name ||
+        person?.fullName ||
+        [person?.firstName, person?.lastName].filter(Boolean).join(" ") ||
+        person?.email ||
+        "",
+    )
+    .filter(Boolean);
+
+  return names.length ? names.join(", ") : "-";
 };
 
 const escapeHtml = (value) => {
@@ -232,6 +256,15 @@ const DepartmentList = () => {
   // Search and filters
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [descriptionFilter, setDescriptionFilter] = useState("");
+  const [departmentEmailFilter, setDepartmentEmailFilter] = useState("");
+  const [departmentMobileFilter, setDepartmentMobileFilter] = useState("");
+  const [departmentWhatsappFilter, setDepartmentWhatsappFilter] = useState("");
+  const [roleIdFilter, setRoleIdFilter] = useState("");
+  const [staffIdFilter, setStaffIdFilter] = useState("");
+  const [isDefaultFilter, setIsDefaultFilter] = useState("");
+  const [enableNameInTicketSectionFilter, setEnableNameInTicketSectionFilter] =
+    useState("");
   const [createdFrom, setCreatedFrom] = useState("");
   const [createdTo, setCreatedTo] = useState("");
   const [updatedFrom, setUpdatedFrom] = useState("");
@@ -409,6 +442,14 @@ const DepartmentList = () => {
       query: searchQuery || "",
       sort: sorting?.[0]?.id || "name",
       dir: sorting?.[0]?.desc ? "desc" : "asc",
+      description: descriptionFilter || "",
+      departmentEmail: departmentEmailFilter || "",
+      departmentMobile: departmentMobileFilter || "",
+      departmentWhatsapp: departmentWhatsappFilter || "",
+      roleId: roleIdFilter || "",
+      staffId: staffIdFilter || "",
+      isDefault: isDefaultFilter || "",
+      enableNameInTicketSection: enableNameInTicketSectionFilter || "",
       createdFrom: createdFrom || "",
       createdTo: createdTo || "",
       updatedFrom: updatedFrom || "",
@@ -435,6 +476,14 @@ const DepartmentList = () => {
     pagination.pageSize,
     searchQuery,
     sorting,
+    descriptionFilter,
+    departmentEmailFilter,
+    departmentMobileFilter,
+    departmentWhatsappFilter,
+    roleIdFilter,
+    staffIdFilter,
+    isDefaultFilter,
+    enableNameInTicketSectionFilter,
     createdFrom,
     createdTo,
     updatedFrom,
@@ -455,6 +504,14 @@ const DepartmentList = () => {
       pagination.pageSize,
       sorting,
       searchQuery,
+      descriptionFilter,
+      departmentEmailFilter,
+      departmentMobileFilter,
+      departmentWhatsappFilter,
+      roleIdFilter,
+      staffIdFilter,
+      isDefaultFilter,
+      enableNameInTicketSectionFilter,
       createdFrom,
       createdTo,
       updatedFrom,
@@ -529,6 +586,14 @@ const DepartmentList = () => {
     pagination.pageIndex,
     pagination.pageSize,
     searchQuery,
+    descriptionFilter,
+    departmentEmailFilter,
+    departmentMobileFilter,
+    departmentWhatsappFilter,
+    roleIdFilter,
+    staffIdFilter,
+    isDefaultFilter,
+    enableNameInTicketSectionFilter,
     createdFrom,
     createdTo,
     updatedFrom,
@@ -559,6 +624,14 @@ const DepartmentList = () => {
         query: searchQuery || "",
         sort: sorting?.[0]?.id || "name",
         dir: sorting?.[0]?.desc ? "desc" : "asc",
+        description: descriptionFilter || "",
+        departmentEmail: departmentEmailFilter || "",
+        departmentMobile: departmentMobileFilter || "",
+        departmentWhatsapp: departmentWhatsappFilter || "",
+        roleId: roleIdFilter || "",
+        staffId: staffIdFilter || "",
+        isDefault: isDefaultFilter || "",
+        enableNameInTicketSection: enableNameInTicketSectionFilter || "",
         createdFrom: createdFrom || "",
         createdTo: createdTo || "",
         updatedFrom: updatedFrom || "",
@@ -607,6 +680,14 @@ const DepartmentList = () => {
     departments,
     searchQuery,
     sorting,
+    descriptionFilter,
+    departmentEmailFilter,
+    departmentMobileFilter,
+    departmentWhatsappFilter,
+    roleIdFilter,
+    staffIdFilter,
+    isDefaultFilter,
+    enableNameInTicketSectionFilter,
     createdFrom,
     createdTo,
     updatedFrom,
@@ -636,6 +717,16 @@ const DepartmentList = () => {
       const row = {
         ID: department.id,
         Department: department.name || "",
+        Description: department.description || "",
+        "Department Email": department.departmentEmail || "",
+        "Department Mobile": department.departmentMobile || "",
+        "Department WhatsApp": department.departmentWhatsapp || "",
+        Role: formatDepartmentRoles(department),
+        Staff: formatDepartmentStaff(department),
+        Default: department.isDefault ? "Yes" : "No",
+        "Show in Ticket Section": department.enableNameInTicketSection
+          ? "Yes"
+          : "No",
       };
 
       // Custom fields before Created Date
@@ -726,6 +817,14 @@ const DepartmentList = () => {
       const headers = [
         "ID",
         "Department",
+        "Description",
+        "Department Email",
+        "Department Mobile",
+        "Department WhatsApp",
+        "Role",
+        "Staff",
+        "Default",
+        "Show in Ticket Section",
         ...customFieldColumns.map(formatCustomFieldLabel),
         "Created Date",
         "Created By",
@@ -739,6 +838,14 @@ const DepartmentList = () => {
         const values = [
           department.id,
           department.name || "-",
+          department.description || "-",
+          department.departmentEmail || "-",
+          department.departmentMobile || "-",
+          department.departmentWhatsapp || "-",
+          formatDepartmentRoles(department),
+          formatDepartmentStaff(department),
+          department.isDefault ? "Yes" : "No",
+          department.enableNameInTicketSection ? "Yes" : "No",
           ...customFieldColumns.map((key) =>
             formatCustomFieldValue(customFields[key])
           ),
@@ -944,6 +1051,14 @@ const DepartmentList = () => {
           selectedIds,
           filters: {
             query: searchQuery,
+            description: descriptionFilter,
+            departmentEmail: departmentEmailFilter,
+            departmentMobile: departmentMobileFilter,
+            departmentWhatsapp: departmentWhatsappFilter,
+            roleId: roleIdFilter,
+            staffId: staffIdFilter,
+            isDefault: isDefaultFilter,
+            enableNameInTicketSection: enableNameInTicketSectionFilter,
             createdFrom,
             createdTo,
             updatedFrom,
@@ -1005,6 +1120,14 @@ const DepartmentList = () => {
     attachExcel,
     selectedIds,
     searchQuery,
+    descriptionFilter,
+    departmentEmailFilter,
+    departmentMobileFilter,
+    departmentWhatsappFilter,
+    roleIdFilter,
+    staffIdFilter,
+    isDefaultFilter,
+    enableNameInTicketSectionFilter,
     createdFrom,
     createdTo,
     updatedFrom,
@@ -1311,13 +1434,267 @@ const DepartmentList = () => {
           </span>
         ),
 
-        size: 250,
+        size: 220,
         enableSorting: true,
         // enableHiding: false,
 
         meta: {
           headerTitle: "Department",
           skeleton: <Skeleton className="h-7 w-40" />,
+        },
+      },
+
+      // DESCRIPTION
+      {
+        accessorKey: "description",
+        id: "description",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Description"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => {
+          const value = row.original.description || "-";
+
+          return (
+            <span
+              className="block max-w-[220px] truncate"
+              title={value}
+            >
+              {value}
+            </span>
+          );
+        },
+
+        size: 220,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Description",
+          skeleton: <Skeleton className="h-7 w-40" />,
+        },
+      },
+
+      // DEPARTMENT EMAIL
+      {
+        accessorKey: "departmentEmail",
+        id: "departmentEmail",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Department Email"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => (
+          <span
+            className="block max-w-[220px] truncate"
+            title={row.original.departmentEmail || "-"}
+          >
+            {row.original.departmentEmail || "-"}
+          </span>
+        ),
+
+        size: 220,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Department Email",
+          skeleton: <Skeleton className="h-7 w-40" />,
+        },
+      },
+
+      // DEPARTMENT MOBILE
+      {
+        accessorKey: "departmentMobile",
+        id: "departmentMobile",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Department Mobile"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => (
+          <span>{row.original.departmentMobile || "-"}</span>
+        ),
+
+        size: 180,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Department Mobile",
+          skeleton: <Skeleton className="h-7 w-32" />,
+        },
+      },
+
+      // DEPARTMENT WHATSAPP
+      {
+        accessorKey: "departmentWhatsapp",
+        id: "departmentWhatsapp",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Department WhatsApp"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => (
+          <span>{row.original.departmentWhatsapp || "-"}</span>
+        ),
+
+        size: 180,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Department WhatsApp",
+          skeleton: <Skeleton className="h-7 w-32" />,
+        },
+      },
+
+      // ROLE
+      {
+        id: "roles",
+        accessorFn: (row) => formatDepartmentRoles(row),
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Role"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => {
+          const value = formatDepartmentRoles(row.original);
+
+          return (
+            <span
+              className="block max-w-[200px] truncate"
+              title={value}
+            >
+              {value}
+            </span>
+          );
+        },
+
+        size: 180,
+        enableSorting: false,
+
+        meta: {
+          headerTitle: "Role",
+          skeleton: <Skeleton className="h-7 w-28" />,
+        },
+      },
+
+      // STAFF
+      {
+        id: "staff",
+        accessorFn: (row) => formatDepartmentStaff(row),
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Staff"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => {
+          const value = formatDepartmentStaff(row.original);
+
+          return (
+            <span
+              className="block max-w-[240px] truncate"
+              title={value}
+            >
+              {value}
+            </span>
+          );
+        },
+
+        size: 220,
+        enableSorting: false,
+
+        meta: {
+          headerTitle: "Staff",
+          skeleton: <Skeleton className="h-7 w-36" />,
+        },
+      },
+
+      // DEFAULT
+      {
+        accessorKey: "isDefault",
+        id: "isDefault",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Default"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => (
+          <Badge
+            size="sm"
+            appearance="light"
+            variant={row.original.isDefault ? "success" : "secondary"}
+          >
+            {row.original.isDefault ? "Yes" : "No"}
+          </Badge>
+        ),
+
+        size: 110,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Default",
+          skeleton: <Skeleton className="h-7 w-16" />,
+        },
+      },
+
+      // SHOW IN TICKET SECTION
+      {
+        accessorKey: "enableNameInTicketSection",
+        id: "enableNameInTicketSection",
+
+        header: ({ column }) => (
+          <DataGridColumnHeader
+            title="Show in Ticket Section"
+            column={column}
+            visibility
+          />
+        ),
+
+        cell: ({ row }) => (
+          <Badge
+            size="sm"
+            appearance="light"
+            variant={
+              row.original.enableNameInTicketSection ? "success" : "secondary"
+            }
+          >
+            {row.original.enableNameInTicketSection ? "Yes" : "No"}
+          </Badge>
+        ),
+
+        size: 180,
+        enableSorting: true,
+
+        meta: {
+          headerTitle: "Show in Ticket Section",
+          skeleton: <Skeleton className="h-7 w-20" />,
         },
       },
 
@@ -1625,7 +2002,9 @@ const DepartmentList = () => {
             </TooltipTrigger>
 
             <TooltipContent>
-              <p>Search by department name or custom fields.</p>
+              <p>
+                Search by department name, description, email, mobile, WhatsApp, or custom fields.
+              </p>
             </TooltipContent>
           </Tooltip>
         </div>
@@ -1712,6 +2091,24 @@ const DepartmentList = () => {
                 Filter
               </Button>
             }
+            descriptionFilter={descriptionFilter}
+            setDescriptionFilter={setDescriptionFilter}
+            departmentEmailFilter={departmentEmailFilter}
+            setDepartmentEmailFilter={setDepartmentEmailFilter}
+            departmentMobileFilter={departmentMobileFilter}
+            setDepartmentMobileFilter={setDepartmentMobileFilter}
+            departmentWhatsappFilter={departmentWhatsappFilter}
+            setDepartmentWhatsappFilter={setDepartmentWhatsappFilter}
+            roleIdFilter={roleIdFilter}
+            setRoleIdFilter={setRoleIdFilter}
+            staffIdFilter={staffIdFilter}
+            setStaffIdFilter={setStaffIdFilter}
+            isDefaultFilter={isDefaultFilter}
+            setIsDefaultFilter={setIsDefaultFilter}
+            enableNameInTicketSectionFilter={enableNameInTicketSectionFilter}
+            setEnableNameInTicketSectionFilter={
+              setEnableNameInTicketSectionFilter
+            }
             createdFrom={createdFrom}
             setCreatedFrom={setCreatedFrom}
             createdTo={createdTo}
@@ -1727,6 +2124,9 @@ const DepartmentList = () => {
             searchInput={searchInput}
             setSearchInput={setSearchInput}
             handleSearch={handleSearch}
+            onFiltersChange={() =>
+              setPagination((previous) => ({ ...previous, pageIndex: 0 }))
+            }
           />
           
         </div>

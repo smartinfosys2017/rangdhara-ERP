@@ -447,7 +447,7 @@ export function ProductionClientFiltersSheet({
 
     const fetchUsers = async () => {
       try {
-        const response = await fetch('/api/inventory/filter-users');
+        const response = await fetch('/api/production/filter-users');
 
         const result = await response.json();
 
@@ -863,7 +863,7 @@ export function ProductionClientFiltersSheet({
                     `Department #${department.id}`,
                   value: String(department.id),
                 }))}
-                placeholder="Select departments"
+                placeholder="All"
                 searchPlaceholder="Search departments..."
                 emptyMessage="No departments found."
               />

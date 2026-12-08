@@ -260,6 +260,16 @@ export async function POST(request) {
 
         // 5. Read filters
         const query = String(filters?.query ?? "").trim();
+        const description = String(filters?.description ?? "").trim();
+        const departmentEmail = String(filters?.departmentEmail ?? "").trim();
+        const departmentMobile = String(filters?.departmentMobile ?? "").trim();
+        const departmentWhatsapp = String(filters?.departmentWhatsapp ?? "").trim();
+        const roleId = String(filters?.roleId ?? "").trim();
+        const staffId = String(filters?.staffId ?? "").trim();
+        const isDefault = String(filters?.isDefault ?? "").trim();
+        const enableNameInTicketSection = String(
+            filters?.enableNameInTicketSection ?? "",
+        ).trim();
 
         const createdBy = String(filters?.createdBy ?? "").trim();
         const updatedBy = String(filters?.updatedBy ?? "").trim();
@@ -327,6 +337,30 @@ export async function POST(request) {
                         mode: "insensitive",
                     },
                 },
+                {
+                    description: {
+                        contains: query,
+                        mode: "insensitive",
+                    },
+                },
+                {
+                    departmentEmail: {
+                        contains: query,
+                        mode: "insensitive",
+                    },
+                },
+                {
+                    departmentMobile: {
+                        contains: query,
+                        mode: "insensitive",
+                    },
+                },
+                {
+                    departmentWhatsapp: {
+                        contains: query,
+                        mode: "insensitive",
+                    },
+                },
                 ...(matchingCustomFieldIds.length > 0
                     ? [
                         {
@@ -337,6 +371,55 @@ export async function POST(request) {
                     ]
                     : []),
             ];
+        }
+
+        if (description) {
+            where.description = { contains: description, mode: "insensitive" };
+        }
+
+        if (departmentEmail) {
+            where.departmentEmail = {
+                contains: departmentEmail,
+                mode: "insensitive",
+            };
+        }
+
+        if (departmentMobile) {
+            where.departmentMobile = {
+                contains: departmentMobile,
+                mode: "insensitive",
+            };
+        }
+
+        if (departmentWhatsapp) {
+            where.departmentWhatsapp = {
+                contains: departmentWhatsapp,
+                mode: "insensitive",
+            };
+        }
+
+        if (roleId) {
+            where.roles = { some: { id: roleId } };
+        }
+
+        if (staffId) {
+            where.staff = {
+                some: {
+                    OR: [{ id: staffId }, { userId: staffId }],
+                },
+            };
+        }
+
+        if (isDefault === "true" || isDefault === "false") {
+            where.isDefault = isDefault === "true";
+        }
+
+        if (
+            enableNameInTicketSection === "true" ||
+            enableNameInTicketSection === "false"
+        ) {
+            where.enableNameInTicketSection =
+                enableNameInTicketSection === "true";
         }
 
         // Created By filter
@@ -381,6 +464,26 @@ export async function POST(request) {
             select: {
                 id: true,
                 name: true,
+                description: true,
+                departmentEmail: true,
+                departmentMobile: true,
+                departmentWhatsapp: true,
+                isDefault: true,
+                enableNameInTicketSection: true,
+                roles: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+                staff: {
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                    },
+                },
                 customFields: true,
                 createby: true,
                 updateby: true,
@@ -454,9 +557,34 @@ export async function POST(request) {
                 const customFields = parseCustomFields(department.customFields);
 
                 // Keep custom fields before Created Date.
+                const roleNames = (department.roles || [])
+                    .map((role) => role.name)
+                    .filter(Boolean)
+                    .join(", ");
+
+                const staffNames = (department.staff || [])
+                    .map(
+                        (person) =>
+                            [person.firstName, person.lastName]
+                                .filter(Boolean)
+                                .join(" ") || person.email,
+                    )
+                    .filter(Boolean)
+                    .join(", ");
+
                 const row = {
                     ID: department.id,
                     Department: department.name ?? "",
+                    Description: department.description ?? "",
+                    "Department Email": department.departmentEmail ?? "",
+                    "Department Mobile": department.departmentMobile ?? "",
+                    "Department WhatsApp": department.departmentWhatsapp ?? "",
+                    Role: roleNames,
+                    Staff: staffNames,
+                    Default: department.isDefault ? "Yes" : "No",
+                    "Show in Ticket Section": department.enableNameInTicketSection
+                        ? "Yes"
+                        : "No",
                 };
 
                 customFieldKeys.forEach((key) => {

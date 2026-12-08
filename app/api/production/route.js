@@ -160,19 +160,31 @@ const getModelIdType = (modelName) =>
     .find((model) => model.name.toLowerCase() === modelName.toLowerCase())
     ?.fields?.find((field) => field.isId)?.type || "String";
 
-// Real database table name of a Prisma model (respects @@map).
-const getTableName = (modelName) => {
-  const model = getDataModelModels().find(
-    (item) => item.name.toLowerCase() === modelName.toLowerCase(),
-  );
+const getModelFields = (modelName) =>
+  getDataModelModels().find(
+    (model) => model.name.toLowerCase() === modelName.toLowerCase(),
+  )?.fields || [];
 
-  return model?.dbName || model?.name || modelName;
+// If the Prisma model info is not available, assume the field exists
+// (that is how the route behaved before).
+const staffHasField = (fieldName) => {
+  const fields = getModelFields("StaffUser");
+
+  return !fields.length || fields.some((field) => field.name === fieldName);
 };
+
+const describeStaffFields = () =>
+  getModelFields("StaffUser")
+    .map((field) => `${field.name}:${field.type}${field.isList ? "[]" : ""}`)
+    .join(", ");
+
+// ---------- 1. find where the staff schema stores the department ----------
+
 const findStaffDepartmentLink = () => {
   const models = getDataModelModels();
 
-  const staffModel = models.find((model) => /^staffuser$/i.test(model.name));
-  const deptModel = models.find((model) => /^department$/i.test(model.name));
+  const staffModel = models.find((model) => /^staffusers?$/i.test(model.name));
+  const deptModel = models.find((model) => /^departments?$/i.test(model.name));
 
   const staffFields = staffModel?.fields || [];
 
@@ -180,7 +192,7 @@ const findStaffDepartmentLink = () => {
   const fieldType = (model, name) =>
     model?.fields?.find((field) => field.name === name)?.type || "String";
 
-  // 1. Relation field on StaffUser -> Department
+  // 1. Relation on StaffUser -> Department (for example `department`)
   const relation = staffFields.find(
     (field) =>
       field.kind === "object" && deptModel && field.type === deptModel.name,
@@ -196,10 +208,20 @@ const findStaffDepartmentLink = () => {
     };
   }
 
-  // 2. Department column on StaffUser (departmentId, departmentIds, deptId)
-  const column = staffFields.find(
-    (field) => field.kind !== "object" && /^(dept|department)/i.test(field.name),
+  // 2. Plain department id column on StaffUser
+  //    (departmentId, departmentIds, deptId, department_id ...).
+  //    Names that look like an id are preferred over other "department" fields.
+  const columns = staffFields.filter(
+    (field) =>
+      field.kind !== "object" &&
+      field.type !== "Json" &&
+      /dept|department/i.test(field.name),
   );
+
+  const column =
+    columns.find((field) => /^(dept|department)_?ids?$/i.test(field.name)) ||
+    columns.find((field) => /id/i.test(field.name)) ||
+    columns[0];
 
   if (column) {
     return {
@@ -210,7 +232,7 @@ const findStaffDepartmentLink = () => {
     };
   }
 
-  // 3. Link model that points to both StaffUser and Department
+  // 3. Join model that points to both StaffUser and Department
   for (const model of models) {
     if (model === staffModel || model === deptModel) continue;
 
@@ -249,6 +271,14 @@ const findStaffDepartmentLink = () => {
   );
 
   return null;
+};
+// Real database table name of a Prisma model (respects @@map).
+const getTableName = (modelName) => {
+  const model = getDataModelModels().find(
+    (item) => item.name.toLowerCase() === modelName.toLowerCase(),
+  );
+
+  return model?.dbName || model?.name || modelName;
 };
 
 // The link never changes while the server runs, so it is found once.
@@ -320,7 +350,7 @@ const buildStaffDepartmentWhere = async (departmentIds) => {
 // ======================================================
 
 const DUPLICATE_PRODUCTION_MESSAGE =
-  "This item is already added for this date. Please select another date or item.";
+  "The same item cannot be selected more than once for the same production date. Kindly correct the entries.";
 
 const getProductionDayRange = (value) => {
   const date = parseDate(value);
@@ -1049,20 +1079,25 @@ export async function GET(request) {
         });
       }
 
-      const staffWhere = await buildStaffDepartmentWhere(departmentIds);
-
-      if (!staffWhere) {
-        return fail(
-          "Could not find how staff are linked to departments. Please check the staff and department models.",
-          500,
-        );
-      }
+      const departmentType = getModelIdType("Department");
 
       const staff = await prisma.staffUser.findMany({
         where: {
-          ...staffWhere,
           isTrashed: false,
           isActive: true,
+          OR: [
+            // Where the staff API really saves the departments.
+            { departmentIds: { hasSome: departmentIds } },
+
+            // Fallback for records linked through the relation.
+            {
+              departments: {
+                some: {
+                  id: { in: departmentIds.map((id) => castId(id, departmentType)) },
+                },
+              },
+            },
+          ],
         },
         select: {
           id: true,
@@ -1071,10 +1106,7 @@ export async function GET(request) {
           email: true,
           positionId: true,
         },
-        orderBy: [
-          { firstName: "asc" },
-          { lastName: "asc" },
-        ],
+        orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       });
 
       return NextResponse.json({
@@ -1233,21 +1265,8 @@ export async function GET(request) {
   }
 }
 
-const createBulkProductions = async ({ request, entries, tabs, user }) => {
-
-  // Convert tab-based entries into a flat array.
-  // Each entry inherits its tab's production date and shift.
-  const bulkEntries =
-    Array.isArray(tabs) && tabs.length > 0
-      ? tabs.flatMap((tab) =>
-        (Array.isArray(tab.entries) ? tab.entries : []).map((entry) => ({
-          ...entry,
-          productionDate: tab.productionDate ?? entry.productionDate,
-          shiftId: tab.shiftId ?? entry.shiftId,
-          tabId: tab.tabId ?? null,
-        }))
-      )
-      : entries;
+const createBulkProductions = async ({ request, entries, user }) => {
+  const bulkEntries = entries;
 
   if (!Array.isArray(bulkEntries) || bulkEntries.length === 0) {
     return fail("Please provide at least one production entry.");
@@ -1266,7 +1285,6 @@ const createBulkProductions = async ({ request, entries, tabs, user }) => {
   for (let index = 0; index < bulkEntries.length; index++) {
     const body = bulkEntries[index];
     const rowId = body?.rowId ?? null;
-    const tabId = body?.tabId ?? null;
 
     try {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -1372,7 +1390,6 @@ const createBulkProductions = async ({ request, entries, tabs, user }) => {
 
       results.push({
         rowId,
-        tabId,
         index,
         success: true,
         data: created,
@@ -1381,7 +1398,6 @@ const createBulkProductions = async ({ request, entries, tabs, user }) => {
     } catch (error) {
       results.push({
         rowId,
-        tabId,
         index,
         success: false,
         data: null,
@@ -1453,7 +1469,6 @@ export async function POST(request) {
       return createBulkProductions({
         request,
         entries: body.entries,
-        tabs: body.tabs,
         user,
       });
     }

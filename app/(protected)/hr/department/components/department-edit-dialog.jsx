@@ -53,8 +53,65 @@ const ROLE_ENDPOINT = '/api/user-management/roles?limit=1000';
 // Staff list for a role (loaded every time the role changes)
 const STAFF_BY_ROLE_ENDPOINT = '/api/user-management/users';
 
+// Countries list for phone country codes (same as Company Info Setup)
+const COUNTRIES_ENDPOINT = '/api/countries?page=1&limit=100&sort=name&dir=asc';
+const DEFAULT_COUNTRY_CODE = '+91';
+
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^\+?[0-9\s\-()]{7,20}$/;
+
+const getApiList = (result) => {
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.data)) return result.data;
+  if (Array.isArray(result?.data?.data)) return result.data.data;
+  if (Array.isArray(result?.results)) return result.results;
+
+  return [];
+};
+
+const splitPhoneNumber = (rawValue) => {
+  const raw = typeof rawValue === 'string' ? rawValue.trim() : '';
+  if (!raw) {
+    return { countryCode: DEFAULT_COUNTRY_CODE, number: '' };
+  }
+
+  if (raw.startsWith('+')) {
+    const spaceMatch = raw.match(/^(\+\d{1,5})\s+(.+)$/);
+    if (spaceMatch) {
+      return {
+        countryCode: spaceMatch[1],
+        number: spaceMatch[2].replace(/\D/g, ''),
+      };
+    }
+
+    const digits = raw.slice(1).replace(/\D/g, '');
+    if (digits.length > 10) {
+      const codeLen = digits.length - 10;
+      return {
+        countryCode: `+${digits.slice(0, codeLen)}`,
+        number: digits.slice(codeLen),
+      };
+    }
+
+    return {
+      countryCode: DEFAULT_COUNTRY_CODE,
+      number: digits,
+    };
+  }
+
+  return {
+    countryCode: DEFAULT_COUNTRY_CODE,
+    number: raw.replace(/\D/g, ''),
+  };
+};
+
+const formatPhoneValue = (countryCode, number) => {
+  const cleanNumber = String(number || '').replace(/\D/g, '');
+  if (!cleanNumber) return '';
+
+  const cleanCode = String(countryCode || '').trim();
+  return cleanCode ? `${cleanCode} ${cleanNumber}` : cleanNumber;
+};
 
 // Staff -> role id (only used as an edit-mode fallback when the department has no linked role).
 const getStaffRoleId = (person) =>
@@ -70,40 +127,58 @@ const EMPTY_VALUES = {
   name: '',
   description: '',
   departmentEmail: '',
+  departmentMobileCountryCode: DEFAULT_COUNTRY_CODE,
   departmentMobile: '',
+  departmentWhatsappCountryCode: DEFAULT_COUNTRY_CODE,
   departmentWhatsapp: '',
+  whatsappSameAsMobile: false,
   roleId: '',
   staffIds: [],
-  isDefault: 'false',
+  isDefault: '',
   enableNameInTicketSection: false,
 };
 
-const toFormValues = (department) =>
-  department
-    ? {
-        name: department.name || '',
-        description: department.description || '',
-        departmentEmail: department.departmentEmail || '',
-        departmentMobile: department.departmentMobile || '',
-        departmentWhatsapp: department.departmentWhatsapp || '',
-        // Single role: first linked role of the department
-        roleId: String(
-          department.roles?.[0]?.id ??
-            department.roleId ??
-            getStaffRoleId(department.staff?.[0]),
-        ),
-        staffIds: (department.staff || []).map((s) => String(s.id ?? s)),
-        isDefault: department.isDefault ? 'true' : 'false',
-        enableNameInTicketSection: Boolean(department.enableNameInTicketSection),
-      }
-    : EMPTY_VALUES;
+const toFormValues = (department) => {
+  if (!department) return EMPTY_VALUES;
+
+  const mobile = splitPhoneNumber(department.departmentMobile);
+  const whatsapp = splitPhoneNumber(department.departmentWhatsapp);
+
+  return {
+    name: department.name || '',
+    description: department.description || '',
+    departmentEmail: department.departmentEmail || '',
+    departmentMobileCountryCode: mobile.countryCode,
+    departmentMobile: mobile.number,
+    departmentWhatsappCountryCode: whatsapp.countryCode,
+    departmentWhatsapp: whatsapp.number,
+    whatsappSameAsMobile: false,
+    // Single role: first linked role of the department
+    roleId: String(
+      department.roles?.[0]?.id ??
+        department.roleId ??
+        getStaffRoleId(department.staff?.[0]),
+    ),
+    staffIds: (department.staff || []).map((s) => String(s.id ?? s)),
+    isDefault:
+      typeof department.isDefault === 'boolean'
+        ? String(department.isDefault)
+        : '',
+    enableNameInTicketSection: Boolean(department.enableNameInTicketSection),
+  };
+};
 
 const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
   const queryClient = useQueryClient();
+  const isEditMode = Boolean(department);
 
   // Custom fields
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
   const [customFields, setCustomFields] = useState({});
+
+  // Countries (for phone codes)
+  const [countries, setCountries] = useState([]);
+  const [countriesLoading, setCountriesLoading] = useState(false);
 
   // Role + staff options
   const [roleOptions, setRoleOptions] = useState([]);
@@ -117,6 +192,9 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
   });
 
   const selectedRoleId = form.watch('roleId');
+  const whatsappSameAsMobile = form.watch('whatsappSameAsMobile');
+  const mobileCountryCode = form.watch('departmentMobileCountryCode');
+  const mobileNumber = form.watch('departmentMobile');
 
   // Populate form when the selected department changes
   useEffect(() => {
@@ -125,9 +203,62 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
     setCustomFieldDefinitions([]);
   }, [department, form]);
 
-  // Load roles only while dialog is open
+  // Keep WhatsApp synced with Mobile when "Same as Mobile" is checked
+  useEffect(() => {
+    if (!whatsappSameAsMobile) return;
+
+    if (form.getValues('departmentWhatsappCountryCode') !== mobileCountryCode) {
+      form.setValue('departmentWhatsappCountryCode', mobileCountryCode, {
+        shouldDirty: true,
+      });
+    }
+
+    if (form.getValues('departmentWhatsapp') !== mobileNumber) {
+      form.setValue('departmentWhatsapp', mobileNumber, {
+        shouldDirty: true,
+      });
+    }
+  }, [whatsappSameAsMobile, mobileCountryCode, mobileNumber, form]);
+
+  // Load countries for phone codes while dialog is open
   useEffect(() => {
     if (!open) return;
+
+    let cancelled = false;
+
+    const loadCountries = async () => {
+      try {
+        setCountriesLoading(true);
+        const response = await apiFetch(COUNTRIES_ENDPOINT);
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || result.success === false) {
+          throw new Error(result.message || 'Failed to load countries');
+        }
+
+        if (!cancelled) {
+          setCountries(getApiList(result));
+        }
+      } catch (error) {
+        console.error('DEPARTMENT COUNTRIES LOAD ERROR:', error);
+        if (!cancelled) {
+          setCountries([]);
+        }
+      } finally {
+        if (!cancelled) setCountriesLoading(false);
+      }
+    };
+
+    void loadCountries();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // Load roles only while dialog is open in edit mode
+  useEffect(() => {
+    if (!open || !isEditMode) return;
 
     let cancelled = false;
 
@@ -171,11 +302,11 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, isEditMode]);
 
-  // Every time the role changes, load the staff of that role
+  // Every time the role changes, load the staff of that role (edit mode only)
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isEditMode) return;
 
     if (!selectedRoleId) {
       setStaffOptions([]);
@@ -322,8 +453,17 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
 
     const name = values.name?.trim();
     const email = values.departmentEmail?.trim();
-    const mobile = values.departmentMobile?.trim();
-    const whatsapp = values.departmentWhatsapp?.trim();
+    const selectedMobileCode = values.departmentMobileCountryCode?.trim() || '';
+    const mobileDigits = values.departmentMobile?.replace(/\D/g, '') || '';
+    const formattedMobile = formatPhoneValue(selectedMobileCode, mobileDigits);
+
+    const selectedWhatsappCode = values.whatsappSameAsMobile
+      ? selectedMobileCode
+      : values.departmentWhatsappCountryCode?.trim() || '';
+    const whatsappDigits = values.whatsappSameAsMobile
+      ? mobileDigits
+      : values.departmentWhatsapp?.replace(/\D/g, '') || '';
+    const formattedWhatsapp = formatPhoneValue(selectedWhatsappCode, whatsappDigits);
 
     if (!name) {
       form.setError('name', { type: 'manual', message: 'Department name is required.' });
@@ -336,17 +476,41 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
       hasError = true;
     }
 
-    if (email && !EMAIL_REGEX.test(email)) {
+    if (!email) {
+      form.setError('departmentEmail', {
+        type: 'manual',
+        message: 'Department email is required.',
+      });
+      hasError = true;
+    } else if (!EMAIL_REGEX.test(email)) {
       form.setError('departmentEmail', { type: 'manual', message: 'Enter a valid email address.' });
       hasError = true;
     }
 
-    if (mobile && !PHONE_REGEX.test(mobile)) {
+    if (!mobileDigits) {
+      form.setError('departmentMobile', {
+        type: 'manual',
+        message: 'Department mobile is required.',
+      });
+      hasError = true;
+    } else if (!selectedMobileCode) {
+      form.setError('departmentMobile', {
+        type: 'manual',
+        message: 'Select a country code for department mobile.',
+      });
+      hasError = true;
+    } else if (!PHONE_REGEX.test(formattedMobile)) {
       form.setError('departmentMobile', { type: 'manual', message: 'Enter a valid mobile number.' });
       hasError = true;
     }
 
-    if (whatsapp && !PHONE_REGEX.test(whatsapp)) {
+    if (whatsappDigits && !selectedWhatsappCode) {
+      form.setError('departmentWhatsapp', {
+        type: 'manual',
+        message: 'Select a country code for WhatsApp number.',
+      });
+      hasError = true;
+    } else if (formattedWhatsapp && !PHONE_REGEX.test(formattedWhatsapp)) {
       form.setError('departmentWhatsapp', {
         type: 'manual',
         message: 'Enter a valid WhatsApp number.',
@@ -354,7 +518,15 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
       hasError = true;
     }
 
-    if ((values.staffIds || []).length > 0 && !values.roleId) {
+    if (values.isDefault !== 'true' && values.isDefault !== 'false') {
+      form.setError('isDefault', {
+        type: 'manual',
+        message: 'Default selection is required.',
+      });
+      hasError = true;
+    }
+
+    if (isEditMode && (values.staffIds || []).length > 0 && !values.roleId) {
       form.setError('roleId', { type: 'manual', message: 'Select a role for the chosen staff.' });
       hasError = true;
     }
@@ -377,10 +549,10 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
       name,
       description: values.description?.trim() || null,
       departmentEmail: email || null,
-      departmentMobile: mobile || null,
-      departmentWhatsapp: whatsapp || null,
-      roleId: values.roleId || null,
-      staffIds: values.staffIds || [],
+      departmentMobile: formattedMobile || null,
+      departmentWhatsapp: formattedWhatsapp || null,
+      roleId: isEditMode ? values.roleId || null : null,
+      staffIds: isEditMode ? values.staffIds || [] : [],
       isDefault: values.isDefault === 'true',
       enableNameInTicketSection: Boolean(values.enableNameInTicketSection),
       customFields: customFields ?? {},
@@ -396,6 +568,17 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
 
   const customFieldsChanged =
     JSON.stringify(customFields) !== JSON.stringify(department?.customFields || {});
+
+  const countryCodeOptions = countries
+    .filter((country) => country.phoneCode)
+    .map((country) => ({
+      label: `${country.phoneCode} (${country.name})`,
+      value: String(country.phoneCode),
+    }));
+
+  const resolvedCountryCodeOptions = countryCodeOptions.length
+    ? countryCodeOptions
+    : [{ label: '+91 (India)', value: DEFAULT_COUNTRY_CODE }];
 
   return (
     <Dialog
@@ -469,7 +652,9 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
                   name="departmentEmail"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Department Email</FormLabel>
+                      <FormLabel>
+                        Department Email <span className="text-destructive">*</span>
+                      </FormLabel>
                       <FormControl>
                         <Input
                           type="email"
@@ -489,15 +674,44 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
                   name="departmentMobile"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Department Mobile</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="tel"
-                          placeholder="+91 98765 43210"
-                          {...field}
-                          disabled={isProcessing}
+                      <FormLabel>
+                        Department Mobile <span className="text-destructive">*</span>
+                      </FormLabel>
+                      <div className="flex items-center gap-2">
+                        <FormField
+                          control={form.control}
+                          name="departmentMobileCountryCode"
+                          render={({ field: countryCodeField }) => (
+                            <SelectSearch
+                              className="w-[150px] shrink-0 sm:w-[175px]"
+                              value={countryCodeField.value}
+                              onValueChange={(value) => {
+                                countryCodeField.onChange(value);
+                                form.clearErrors('departmentMobile');
+                              }}
+                              options={resolvedCountryCodeOptions}
+                              placeholder={countriesLoading ? 'Loading...' : 'Select Code'}
+                              searchPlaceholder="Search country code..."
+                              emptyMessage="No country code found."
+                              disabled={isProcessing}
+                            />
+                          )}
                         />
-                      </FormControl>
+                        <FormControl>
+                          <Input
+                            type="tel"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            className="min-w-0 flex-1"
+                            placeholder="Mobile Number"
+                            value={field.value}
+                            onChange={(e) =>
+                              field.onChange(e.target.value.replace(/\D/g, ''))
+                            }
+                            disabled={isProcessing}
+                          />
+                        </FormControl>
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -510,74 +724,155 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Department WhatsApp</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="tel"
-                          placeholder="+91 98765 43210"
-                          {...field}
-                          disabled={isProcessing}
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2">
+                          <FormField
+                            control={form.control}
+                            name="departmentWhatsappCountryCode"
+                            render={({ field: countryCodeField }) => (
+                              <SelectSearch
+                                className="w-[150px] shrink-0 sm:w-[175px]"
+                                value={countryCodeField.value}
+                                onValueChange={(value) => {
+                                  countryCodeField.onChange(value);
+                                  if (form.getValues('whatsappSameAsMobile')) {
+                                    form.setValue('whatsappSameAsMobile', false, {
+                                      shouldDirty: true,
+                                    });
+                                  }
+                                  form.clearErrors('departmentWhatsapp');
+                                }}
+                                options={resolvedCountryCodeOptions}
+                                placeholder={countriesLoading ? 'Loading...' : 'Select Code'}
+                                searchPlaceholder="Search country code..."
+                                emptyMessage="No country code found."
+                                disabled={isProcessing}
+                              />
+                            )}
+                          />
+                          <FormControl>
+                            <Input
+                              type="tel"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              className="min-w-0 flex-1"
+                              placeholder="WhatsApp Number"
+                              value={field.value}
+                              onChange={(e) => {
+                                field.onChange(e.target.value.replace(/\D/g, ''));
+                                if (form.getValues('whatsappSameAsMobile')) {
+                                  form.setValue('whatsappSameAsMobile', false, {
+                                    shouldDirty: true,
+                                  });
+                                }
+                              }}
+                              disabled={isProcessing}
+                            />
+                          </FormControl>
+                        </div>
+
+                        <FormField
+                          control={form.control}
+                          name="whatsappSameAsMobile"
+                          render={({ field: sameField }) => (
+                            <div className="flex items-center gap-2 whitespace-nowrap">
+                              <Checkbox
+                                id="department-whatsapp-same-as-mobile"
+                                checked={Boolean(sameField.value)}
+                                onCheckedChange={(checked) => {
+                                  const isSame = Boolean(checked);
+                                  sameField.onChange(isSame);
+
+                                  if (isSame) {
+                                    form.setValue(
+                                      'departmentWhatsappCountryCode',
+                                      form.getValues('departmentMobileCountryCode'),
+                                      { shouldDirty: true },
+                                    );
+                                    form.setValue(
+                                      'departmentWhatsapp',
+                                      form.getValues('departmentMobile'),
+                                      { shouldDirty: true },
+                                    );
+                                    form.clearErrors('departmentWhatsapp');
+                                  }
+                                }}
+                                disabled={isProcessing}
+                              />
+                              <Label
+                                htmlFor="department-whatsapp-same-as-mobile"
+                                className="cursor-pointer text-sm"
+                              >
+                                Same as Mobile
+                              </Label>
+                            </div>
+                          )}
                         />
-                      </FormControl>
+                      </div>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
 
-                {/* 6. SELECT ROLE (SINGLE) */}
-                <FormField
-                  control={form.control}
-                  name="roleId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Select Role</FormLabel>
-                      <SelectSearch
-                        options={roleOptions}
-                        value={field.value}
-                        onValueChange={(value) => {
-                          const next = String(value ?? '');
-                          if (next === field.value) return;
+                {isEditMode && (
+                  <>
+                    {/* 6. SELECT ROLE (SINGLE) */}
+                    <FormField
+                      control={form.control}
+                      name="roleId"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Select Role</FormLabel>
+                          <SelectSearch
+                            options={roleOptions}
+                            value={field.value}
+                            onValueChange={(value) => {
+                              const next = String(value ?? '');
+                              if (next === field.value) return;
 
-                          field.onChange(next);
-                          // Staff list depends on role, so reset the staff selection
-                          form.setValue('staffIds', [], { shouldDirty: true });
-                        }}
-                        placeholder="Select role"
-                        searchPlaceholder="Search roles..."
-                        emptyMessage="No roles found."
-                        disabled={isProcessing || rolesLoading}
-                      />
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                {/* 7. SELECT STAFF (MULTIPLE, BASED ON ROLE) */}
-                <FormField
-                  control={form.control}
-                  name="staffIds"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Select Staff</FormLabel>
-                      <MultiSelect
-                        options={visibleStaffOptions}
-                        value={field.value || []}
-                        onValueChange={(next) =>
-                          field.onChange(Array.isArray(next) ? next.map(String) : [])
-                        }
-                        placeholder={selectedRoleId ? 'Select staff' : 'Select role first'}
-                        searchPlaceholder="Search staff..."
-                        className="w-full"
-                        disabled={isProcessing || staffLoading || !selectedRoleId}
-                      />
-                      {selectedRoleId && !staffLoading && !visibleStaffOptions.length && (
-                        <p className="text-xs text-muted-foreground">
-                          No staff found for this role.
-                        </p>
+                              field.onChange(next);
+                              // Staff list depends on role, so reset the staff selection
+                              form.setValue('staffIds', [], { shouldDirty: true });
+                            }}
+                            placeholder="Select role"
+                            searchPlaceholder="Search roles..."
+                            emptyMessage="No roles found."
+                            disabled={isProcessing || rolesLoading}
+                          />
+                          <FormMessage />
+                        </FormItem>
                       )}
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                    />
+
+                    {/* 7. SELECT STAFF (MULTIPLE, BASED ON ROLE) */}
+                    <FormField
+                      control={form.control}
+                      name="staffIds"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Select Staff</FormLabel>
+                          <MultiSelect
+                            options={visibleStaffOptions}
+                            value={field.value || []}
+                            onValueChange={(next) =>
+                              field.onChange(Array.isArray(next) ? next.map(String) : [])
+                            }
+                            placeholder={selectedRoleId ? 'Select staff' : 'Select role first'}
+                            searchPlaceholder="Search staff..."
+                            className="w-full"
+                            disabled={isProcessing || staffLoading || !selectedRoleId}
+                          />
+                          {selectedRoleId && !staffLoading && !visibleStaffOptions.length && (
+                            <p className="text-xs text-muted-foreground">
+                              No staff found for this role.
+                            </p>
+                          )}
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </>
+                )}
 
                 {/* 8. DEFAULT */}
                 <FormField
@@ -585,7 +880,9 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
                   name="isDefault"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Default</FormLabel>
+                      <FormLabel>
+                        Default <span className="text-destructive">*</span>
+                      </FormLabel>
                       <Select
                         value={field.value}
                         onValueChange={field.onChange}
@@ -593,7 +890,7 @@ const DepartmentEditDialog = ({ open, closeDialog, department, onSuccess }) => {
                       >
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue />
+                            <SelectValue placeholder="Select default" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>

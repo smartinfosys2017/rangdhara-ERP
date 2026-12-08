@@ -9,7 +9,9 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { formatDateTime } from '@/lib/helpers';
 
@@ -64,6 +66,29 @@ const formatCustomFieldValue = (value) => {
   return String(value);
 };
 
+const formatDepartmentRoles = (department) => {
+  const names = (department?.roles || [])
+    .map((role) => role?.name)
+    .filter(Boolean);
+
+  return names.length ? names.join(', ') : '-';
+};
+
+const formatDepartmentStaff = (department) => {
+  const names = (department?.staff || [])
+    .map(
+      (person) =>
+        person?.name ||
+        person?.fullName ||
+        [person?.firstName, person?.lastName].filter(Boolean).join(' ') ||
+        person?.email ||
+        '',
+    )
+    .filter(Boolean);
+
+  return names.length ? names.join(', ') : '-';
+};
+
 // ======================================================
 // REUSABLE FIELD
 // ======================================================
@@ -106,8 +131,8 @@ const DepartmentViewDialog = ({
         }
       }}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-xl">
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             Department Details
           </DialogTitle>
@@ -116,80 +141,155 @@ const DepartmentViewDialog = ({
             View department information.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-5 py-4">
-          <div className="grid grid-cols-1 gap-5 py-4 sm:grid-cols-2">
 
-            {/* ID */}
-            <ViewField
-              label="Department ID"
-              value={`#${department.id}`}
-            />
+        <ScrollArea className="min-h-0 flex-1 pe-3 -me-3">
+          <div className="space-y-5 py-4">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
 
-            {/* NAME */}
-            <ViewField
-              label="Department Name"
-              value={department.name}
-            />
+              {/* ID */}
+              <ViewField
+                label="Department ID"
+                value={`#${department.id}`}
+              />
 
-            {/* CREATED DATE */}
-            <ViewField
-              label="Created Date"
-              value={
-                department.createdAt
-                  ? formatDateTime(new Date(department.createdAt))
-                  : '-'
-              }
-            />
+              {/* NAME */}
+              <ViewField
+                label="Department Name"
+                value={department.name}
+              />
 
-            {/* CREATED BY */}
-            <ViewField
-              label="Created By"
-              value={department.createdByName || department.createdBy?.name || '-'}
-            />
-
-            {/* UPDATED DATE */}
-            <ViewField
-              label="Updated Date"
-              value={
-                department.updatedAt
-                  ? formatDateTime(new Date(department.updatedAt))
-                  : '-'
-              }
-            />
-
-            {/* UPDATED BY */}
-            <ViewField
-              label="Updated By"
-              value={department.updatedByName || department.updatedBy?.name || '-'}
-            />
-          </div>
-          {/* FULL-WIDTH DIVIDER */}
-          {customFieldEntries.length > 0 && (
-            <>
-              <div className="w-full border-t border-border" />
-
-              {/* CUSTOM FIELDS */}
-              <div className="w-full">
-                <h3 className="mb-4 text-sm font-semibold">
-                  Custom Fields
-                </h3>
-
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                  {customFieldEntries.map(([key, value]) => (
-                    <ViewField
-                      key={key}
-                      label={formatCustomFieldLabel(key)}
-                      value={formatCustomFieldValue(value)}
-                    />
-                  ))}
-                </div>
+              {/* DESCRIPTION */}
+              <div className="sm:col-span-2">
+                <ViewField
+                  label="Description"
+                  value={department.description}
+                />
               </div>
-            </>
-          )}
 
-        </div>
+              {/* DEPARTMENT EMAIL */}
+              <ViewField
+                label="Department Email"
+                value={department.departmentEmail}
+              />
 
-        <DialogFooter>
+              {/* DEPARTMENT MOBILE */}
+              <ViewField
+                label="Department Mobile"
+                value={department.departmentMobile}
+              />
+
+              {/* DEPARTMENT WHATSAPP */}
+              <ViewField
+                label="Department WhatsApp"
+                value={department.departmentWhatsapp}
+              />
+
+              {/* ROLE */}
+              <ViewField
+                label="Role"
+                value={formatDepartmentRoles(department)}
+              />
+
+              {/* STAFF */}
+              <div className="sm:col-span-2">
+                <ViewField
+                  label="Staff"
+                  value={formatDepartmentStaff(department)}
+                />
+              </div>
+
+              {/* DEFAULT */}
+              <ViewField
+                label="Default"
+                value={
+                  <Badge
+                    size="sm"
+                    appearance="light"
+                    variant={department.isDefault ? 'success' : 'secondary'}
+                  >
+                    {department.isDefault ? 'Yes' : 'No'}
+                  </Badge>
+                }
+              />
+
+              {/* SHOW IN TICKET SECTION */}
+              <ViewField
+                label="Show in Ticket Section"
+                value={
+                  <Badge
+                    size="sm"
+                    appearance="light"
+                    variant={
+                      department.enableNameInTicketSection
+                        ? 'success'
+                        : 'secondary'
+                    }
+                  >
+                    {department.enableNameInTicketSection ? 'Yes' : 'No'}
+                  </Badge>
+                }
+              />
+
+              {/* CREATED DATE */}
+              <ViewField
+                label="Created Date"
+                value={
+                  department.createdAt
+                    ? formatDateTime(new Date(department.createdAt))
+                    : '-'
+                }
+              />
+
+              {/* CREATED BY */}
+              <ViewField
+                label="Created By"
+                value={department.createdByName || department.createdBy?.name || '-'}
+              />
+
+              {/* UPDATED DATE */}
+              <ViewField
+                label="Updated Date"
+                value={
+                  department.updatedAt
+                    ? formatDateTime(new Date(department.updatedAt))
+                    : '-'
+                }
+              />
+
+              {/* UPDATED BY */}
+              <ViewField
+                label="Updated By"
+                value={department.updatedByName || department.updatedBy?.name || '-'}
+              />
+            </div>
+            {/* FULL-WIDTH DIVIDER */}
+            {customFieldEntries.length > 0 && (
+              <>
+                <div className="w-full border-t border-border" />
+
+                {/* CUSTOM FIELDS */}
+                <div className="w-full">
+                  <h3 className="mb-4 text-sm font-semibold">
+                    Custom Fields
+                  </h3>
+
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    {customFieldEntries.map(([key, value]) => (
+                      <ViewField
+                        key={key}
+                        label={formatCustomFieldLabel(key)}
+                        value={formatCustomFieldValue(value)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+          </div>
+        </ScrollArea>
+
+        <DialogFooter className="shrink-0">
           <Button
             type="button"
             variant="outline"

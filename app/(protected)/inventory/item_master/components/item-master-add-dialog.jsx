@@ -776,7 +776,7 @@ export default function ItemMasterAddDialog({
               onValueChange={(value) =>
                 updateField("ItemGroupid", value)
               }
-              placeholder="Select Item Group"
+              placeholder="Select item group"
               searchPlaceholder="Search item group..."
               emptyMessage="No item group found."
               disabled={loading}
@@ -885,27 +885,17 @@ export default function ItemMasterAddDialog({
               <span className="text-destructive">*</span>
             </Label>
 
-            <Select
-              value={form.Unitid}
-              onValueChange={(value) =>
-                updateField("Unitid", value)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select Unit" />
-              </SelectTrigger>
-
-              <SelectContent>
-                {units.map((unit) => (
-                  <SelectItem
-                    key={unit.id}
-                    value={String(unit.id)}
-                  >
-                    {unit.unitName} ({unit.abbreviation})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SelectSearch
+              options={units.map((unit) => ({
+                value: String(unit.id),
+                label: `${unit.unitName} (${unit.abbreviation})`,
+              }))}
+              value={String(form.Unitid || "")}
+              onValueChange={(value) => updateField("Unitid", value)}
+              placeholder="Select unit"
+              searchPlaceholder="Search unit..."
+              emptyMessage="No units found."
+            />
 
             {errors.Unitid && (
               <p className="mt-1 text-sm text-destructive">
@@ -969,7 +959,7 @@ export default function ItemMasterAddDialog({
                   Machineid: "",
                 }));
               }}
-              placeholder="Select Warehouse"
+              placeholder="Select warehouse"
               searchPlaceholder="Search warehouse..."
               emptyMessage="No warehouse found."
               disabled={loading}
@@ -1013,7 +1003,7 @@ export default function ItemMasterAddDialog({
                   Machineid: "",
                 }));
               }}
-              placeholder="Select Machine"
+              placeholder="Select machine"
               searchPlaceholder="Search machine..."
               emptyMessage="No machine found."
               disabled={loading}
@@ -1037,40 +1027,22 @@ export default function ItemMasterAddDialog({
               <span className="text-destructive">*</span>
             </Label>
 
-            <Select
-              value={form.ItemConditionid || "none"}
+            <SelectSearch
+              options={itemCondition.map((item) => ({
+                value: String(item.id),
+                label: item.ProductType,
+              }))}
+              value={String(form.ItemConditionid || "")}
               onValueChange={(value) =>
-                updateField(
-                  "ItemConditionid",
-                  value === "none" ? "" : value,
-                )
+                updateField("ItemConditionid", value)
               }
-            >
-              <SelectTrigger
-                className={
-                  errors.ItemConditionid
-                    ? "border-destructive"
-                    : ""
-                }
-              >
-                <SelectValue placeholder="Select Item Condition" />
-              </SelectTrigger>
-
-              <SelectContent>
-                <SelectItem value="none">
-                  Select Item Condition
-                </SelectItem>
-
-                {itemCondition.map((item) => (
-                  <SelectItem
-                    key={item.id}
-                    value={String(item.id)}
-                  >
-                    {item.ProductType}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              placeholder="Select item condition"
+              searchPlaceholder="Search item condition..."
+              emptyMessage="No item condition found."
+              triggerClassName={
+                errors.ItemConditionid ? "border-destructive" : ""
+              }
+            />
 
             {errors.ItemConditionid && (
               <p className="text-sm text-destructive">
@@ -1089,9 +1061,9 @@ export default function ItemMasterAddDialog({
               value={form.BrandManufacturerids}
               onValueChange={handleBrandSelection}
               disabled={loading || brandOptionsLoading || brandOptions.length === 0}
-              placeholder="Select Brand / Manufacturer"
-              searchPlaceholder="Search brand / manufacturer..."
-              emptyMessage="No brand / manufacturer found."
+              placeholder="Select brand/manufacturer"
+              searchPlaceholder="Search brand/manufacturer..."
+              emptyMessage="No brand/manufacturer found."
               maxDisplay={2}
             />
 
@@ -1181,34 +1153,22 @@ export default function ItemMasterAddDialog({
           <div>
             <Label>Tax 1</Label>
 
-            <Select
-              value={form.Tax1}
-              onValueChange={(value) =>
-                updateField("Tax1", value)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select Tax 1" />
-              </SelectTrigger>
-
-              <SelectContent>
-                {taxes
-                  .filter(
-                    (tax) =>
-                      String(tax.id) !==
-                      String(form.Tax2),
-                  )
-                  .map((tax) => (
-                    <SelectItem
-                      key={tax.id}
-                      value={String(tax.id)}
-                    >
-                      {tax.name || tax.taxName} (
-                      {tax.taxrate} %)
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
+            <SelectSearch
+              options={taxes
+                .filter(
+                  (tax) =>
+                    String(tax.id) !== String(form.Tax2),
+                )
+                .map((tax) => ({
+                  value: String(tax.id),
+                  label: `${tax.name || tax.taxName} (${tax.taxrate} %)`,
+                }))}
+              value={String(form.Tax1 || "")}
+              onValueChange={(value) => updateField("Tax1", value)}
+              placeholder="Select tax 1"
+              searchPlaceholder="Search tax..."
+              emptyMessage="No tax found."
+            />
           </div>
 
           {/* TAX 2 */}
@@ -1216,34 +1176,22 @@ export default function ItemMasterAddDialog({
           <div>
             <Label>Tax 2</Label>
 
-            <Select
-              value={form.Tax2}
-              onValueChange={(value) =>
-                updateField("Tax2", value)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select Tax 2" />
-              </SelectTrigger>
-
-              <SelectContent>
-                {taxes
-                  .filter(
-                    (tax) =>
-                      String(tax.id) !==
-                      String(form.Tax1),
-                  )
-                  .map((tax) => (
-                    <SelectItem
-                      key={tax.id}
-                      value={String(tax.id)}
-                    >
-                      {tax.name || tax.taxName} (
-                      {tax.taxrate} %)
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
+            <SelectSearch
+              options={taxes
+                .filter(
+                  (tax) =>
+                    String(tax.id) !== String(form.Tax1),
+                )
+                .map((tax) => ({
+                  value: String(tax.id),
+                  label: `${tax.name || tax.taxName} (${tax.taxrate} %)`,
+                }))}
+              value={String(form.Tax2 || "")}
+              onValueChange={(value) => updateField("Tax2", value)}
+              placeholder="Select tax 2"
+              searchPlaceholder="Search tax..."
+              emptyMessage="No tax found."
+            />
           </div>
 
           {/* DESCRIPTION */}

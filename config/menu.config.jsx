@@ -574,6 +574,13 @@ export const MENU_SIDEBAR = [
     permission: "support.list",
   },
   { heading: "User" },
+  { heading: "diveder" },
+  {
+    title: "Documents",
+    icon: Users,
+    path: "/documents",
+    permission: "documents.list",
+  },
   // {
   //   title: 'Public Profile',
   //   icon: UserCircle,
@@ -1418,6 +1425,13 @@ export const MENU_SIDEBAR_COMPACT = [
     icon: HelpCircle,
     path: "/support",
     permission: "support.list",
+  },
+    { heading: "diveder" },
+  {
+    title: "Documents",
+    icon: Users,
+    path: "/documents",
+    permission: "documents.list",
   },
 
   // {

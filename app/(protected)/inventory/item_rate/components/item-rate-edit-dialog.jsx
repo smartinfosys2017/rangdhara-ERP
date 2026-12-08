@@ -933,10 +933,10 @@ export default function ItemRateEditDialog({
                 onValueChange={handleItemChange}
                 placeholder={
                   form.ItemGroupids.length
-                    ? "Select Item"
-                    : "Select Item Group first"
+                    ? "Select item"
+                    : "Select item group first"
                 }
-                searchPlaceholder="Search Items..."
+                searchPlaceholder="Search items..."
                 emptyMessage="No items found for selected groups."
                 disabled={
                   loading ||
@@ -952,12 +952,11 @@ export default function ItemRateEditDialog({
               )}
             </div>
 
-            {/* BRAND / MANUFACTURER */}
+            {/* BRAND/MANUFACTURER */}
 
             <div className="space-y-2">
               <Label>
-                Brand / Manufacturer{" "}
-                <span className="text-destructive">*</span>
+                Brand/Manufacturer <span className="text-destructive">*</span>
               </Label>
 
               <SelectSearch
@@ -966,10 +965,10 @@ export default function ItemRateEditDialog({
                 onValueChange={handleBrandChange}
                 placeholder={
                   form.ItemMasterid
-                    ? "Select Brand / Manufacturer"
-                    : "Select Item first"
+                    ? "Select brand/manufacturer"
+                    : "Select item first"
                 }
-                searchPlaceholder="Search Brand / Manufacturer..."
+                searchPlaceholder="Search brand/manufacturer..."
                 emptyMessage="No brands are assigned to this item."
                 disabled={
                   loading ||

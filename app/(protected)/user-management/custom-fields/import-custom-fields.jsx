@@ -213,11 +213,13 @@ export const validateRequiredCustomFields = (fields = [], values = {}) => {
     .filter(
       (field) =>
         field?.slug &&
-        isRequiredField(field) &&
-        Object.prototype.hasOwnProperty.call(savedValues, field.slug),
+        isRequiredField(field)
     )
     .filter((field) =>
-      isEmptyCustomFieldValue(savedValues[field.slug], field.type),
+      isEmptyCustomFieldValue(
+        savedValues[field.slug],
+        field.type
+      )
     )
     .map((field) => field.label || field.name || field.slug);
 };
@@ -272,6 +274,8 @@ export default function DepartmentCustomFields({
   const [fields, setFields] = useState([]);
   // Ordered list of slugs for THIS role. Array order = display order.
   const [selectedOrder, setSelectedOrder] = useState([]);
+  const [requiredFields, setRequiredFields] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [savingSelection, setSavingSelection] = useState(false);
 
@@ -324,7 +328,7 @@ export default function DepartmentCustomFields({
 
       try {
         setLoading(true);
-        // Clear the previous role's selection so it never flashes.
+        // Clear the previous role's selection so it never flashes. 
         setSelectedOrder([]);
 
         let customFieldList = [];
@@ -337,12 +341,16 @@ export default function DepartmentCustomFields({
           );
         }
 
-        // Selection is stored per module + per role.
+        // Load selection for the current role.
+        const params = new URLSearchParams({
+          moduleKey: normalizedModuleKey,
+          recordKey: "",
+          roleId: normalizedRoleId,
+        });
+
         const selectionResponse = await apiFetch(
-          `/api/custom_fields/module-selection?moduleKey=${encodeURIComponent(
-            normalizedModuleKey,
-          )}&recordKey=${encodeURIComponent(normalizedRoleId)}`,
-          { method: "GET" },
+          `/api/custom_fields/module-selection?${params.toString()}`,
+          { method: "GET" }
         );
 
         const selectionResult = await selectionResponse.json();
@@ -350,14 +358,27 @@ export default function DepartmentCustomFields({
         if (!selectionResponse.ok || !selectionResult?.success) {
           throw new Error(
             selectionResult?.message ||
-            "Failed to load selected custom fields.",
+            "Failed to load selected custom fields."
           );
         }
 
         if (!mounted) return;
 
+        const selectionData = selectionResult.data || {};
+
+        // Support existing API responses that return only an array.
+        const savedSelectedFields = Array.isArray(selectionData)
+          ? selectionData
+          : selectionData.selectedFields || [];
+
+        const savedRequiredFields = Array.isArray(selectionData)
+          ? []
+          : selectionData.requiredFields || [];
+
         setFields(customFieldList);
-        setSelectedOrder(uniqueSlugs(selectionResult.data));
+        setSelectedOrder(uniqueSlugs(savedSelectedFields));
+        setRequiredFields(uniqueSlugs(savedRequiredFields));
+
         onFieldsLoadedRef.current?.(customFieldList);
       } catch (error) {
         console.error("CUSTOM FIELD LOAD ERROR:", error);
@@ -409,18 +430,25 @@ export default function DepartmentCustomFields({
     () => selectedFieldSlugs.map((slug) => fieldsBySlug.get(slug)),
     [selectedFieldSlugs, fieldsBySlug],
   );
-
+  // Apply role-wise required/optional configuration.
+  const configuredFields = useMemo(
+    () =>
+      orderedFields.map((field) => ({
+        ...field,
+        required: requiredFields.includes(field.slug),
+      })),
+    [orderedFields, requiredFields]
+  );
   const fieldOptions = useMemo(
     () =>
       fields
         .filter((field) => field?.slug)
         .map((field) => ({
-          label: `${field.name || field.label || field.slug} (${field.type})${isRequiredField(field) ? " *" : ""
-            }`,
+          label: `${field.name || field.label || field.slug} (${field.type})`,
           value: field.slug,
           disabled: Boolean(field.disabled),
         })),
-    [fields],
+    [fields]
   );
 
   const getFieldTitle = (field) =>
@@ -466,50 +494,76 @@ export default function DepartmentCustomFields({
   // Save this role's selection + order
   // ==========================================================
 
-  const persistSelection = async (nextOrder) => {
+  const persistSelection = async (
+    nextOrder,
+    nextRequired = requiredFields
+  ) => {
     if (disabled || savingSelection || !normalizedRoleId) return;
 
     const previousOrder = selectedOrder;
+    const previousRequired = requiredFields;
+
     const cleanOrder = uniqueSlugs(nextOrder);
 
-    // Optimistic update: the UI follows the drag immediately.
+    // Required fields must always be selected.
+    const cleanRequired = uniqueSlugs(nextRequired).filter(
+      (slug) => cleanOrder.includes(slug)
+    );
+
     setSelectedOrder(cleanOrder);
+    setRequiredFields(cleanRequired);
 
     try {
       setSavingSelection(true);
 
-      const response = await apiFetch("/api/custom_fields/module-selection", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          moduleKey: normalizedModuleKey,
-          moduleField: normalizedModuleField,
-          recordKey: normalizedRoleId,
-          selectedFields: cleanOrder, // array order = sort order
-        }),
-      });
+      const response = await apiFetch(
+        "/api/custom_fields/module-selection",
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            moduleKey: normalizedModuleKey,
+            moduleField: normalizedModuleField,
+            recordKey: "",
+            roleId: normalizedRoleId,
+            selectedFields: cleanOrder,
+            requiredFields: cleanRequired,
+          }),
+        }
+      );
 
       const result = await response.json();
 
       if (!response.ok || !result?.success) {
         throw new Error(
-          result?.message || "Failed to save custom field selection.",
+          result?.message ||
+          "Failed to save custom field configuration."
         );
       }
 
       const savedOrder = Array.isArray(result.data)
         ? uniqueSlugs(result.data)
-        : cleanOrder;
+        : uniqueSlugs(result.data?.selectedFields ?? cleanOrder);
+
+      const savedRequired = uniqueSlugs(
+        result.data?.requiredFields ?? cleanRequired
+      ).filter((slug) => savedOrder.includes(slug));
 
       setSelectedOrder(savedOrder);
+      setRequiredFields(savedRequired);
 
-      // Add defaults for newly selected fields without
-      // overwriting values the user already entered.
+      // Add defaults for newly selected fields.
       const updatedValues = { ...normalizedValues };
       let changed = false;
 
       savedOrder.forEach((slug) => {
-        if (Object.prototype.hasOwnProperty.call(updatedValues, slug)) return;
+        if (
+          Object.prototype.hasOwnProperty.call(updatedValues, slug)
+        ) {
+          return;
+        }
 
         const field = fieldsBySlug.get(slug);
 
@@ -519,11 +573,21 @@ export default function DepartmentCustomFields({
         }
       });
 
-      if (changed) onChangeRef.current?.(updatedValues);
+      if (changed) {
+        onChangeRef.current?.(updatedValues);
+      }
     } catch (error) {
-      console.error("CUSTOM FIELD SELECTION SAVE ERROR:", error);
-      // Roll back so the screen matches what is really saved.
+      console.error(
+        "CUSTOM FIELD CONFIGURATION SAVE ERROR:",
+        error
+      );
+
       setSelectedOrder(previousOrder);
+      setRequiredFields(previousRequired);
+
+      showErrorToast(
+        error.message || "Failed to save custom field configuration."
+      );
     } finally {
       setSavingSelection(false);
     }
@@ -534,12 +598,30 @@ export default function DepartmentCustomFields({
   const handleSelectionChange = (selectedSlugs) => {
     const picked = uniqueSlugs(selectedSlugs);
 
-    const kept = selectedFieldSlugs.filter((slug) => picked.includes(slug));
-    const added = picked.filter((slug) => !kept.includes(slug));
+    const kept = selectedFieldSlugs.filter((slug) =>
+      picked.includes(slug)
+    );
 
-    persistSelection([...kept, ...added]);
+    const added = picked.filter(
+      (slug) => !kept.includes(slug)
+    );
+
+    const nextOrder = [...kept, ...added];
+
+    // Remove required status from fields that were deselected.
+    const nextRequired = requiredFields.filter((slug) =>
+      nextOrder.includes(slug)
+    );
+
+    persistSelection(nextOrder, nextRequired);
   };
+  const handleRequiredChange = (slug, isRequired) => {
+    const nextRequired = isRequired
+      ? [...requiredFields, slug]
+      : requiredFields.filter((item) => item !== slug);
 
+    persistSelection(selectedFieldSlugs, nextRequired);
+  };
   // ==========================================================
   // Drag & drop sorting
   // ==========================================================
@@ -683,6 +765,25 @@ export default function DepartmentCustomFields({
 
                     <button
                       type="button"
+                      disabled={disabled || savingSelection}
+                      onClick={() =>
+                        handleRequiredChange(
+                          slug,
+                          !requiredFields.includes(slug)
+                        )
+                      }
+                      className={`shrink-0 rounded-md border px-2 py-1 text-xs font-medium ${requiredFields.includes(slug)
+                        ? "border-destructive/30 bg-destructive/10 text-destructive"
+                        : "border-border bg-muted text-muted-foreground"
+                        }`}
+                    >
+                      {requiredFields.includes(slug)
+                        ? "Required"
+                        : "Optional"}
+                    </button>
+
+                    <button
+                      type="button"
                       className="rounded p-1 hover:bg-muted disabled:opacity-30"
                       onClick={() => handleStep(slug, -1)}
                       disabled={!canSort || index === 0}
@@ -711,19 +812,27 @@ export default function DepartmentCustomFields({
 
         {/* Inputs render in the saved order */}
         <div className="row g-3">
-          {orderedFields.map((field) => (
-            <div key={field.id ?? field.slug} className={getColumnClass(field.bsColumn)}>
+          {configuredFields.map((field) => (
+            <div
+              key={field.id ?? field.slug}
+              className={getColumnClass(field.bsColumn)}
+            >
               <CustomFieldInput
                 field={field}
                 value={
                   Object.prototype.hasOwnProperty.call(
                     normalizedValues,
-                    field.slug,
+                    field.slug
                   )
-                    ? normalizeSavedValue(field, normalizedValues[field.slug])
+                    ? normalizeSavedValue(
+                      field,
+                      normalizedValues[field.slug]
+                    )
                     : getDefaultValue(field)
                 }
-                onChange={(newValue) => handleValueChange(field.slug, newValue)}
+                onChange={(newValue) =>
+                  handleValueChange(field.slug, newValue)
+                }
                 disabled={disabled || field.disabled}
               />
             </div>

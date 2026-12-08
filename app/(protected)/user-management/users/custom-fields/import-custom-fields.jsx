@@ -122,14 +122,9 @@ export const validateRequiredCustomFields = (fields = [], values = {}) => {
   const savedValues = parseSavedValues(values);
 
   return fields
-    .filter(
-      (field) =>
-        field?.slug &&
-        isRequiredField(field) &&
-        Object.prototype.hasOwnProperty.call(savedValues, field.slug),
-    )
+    .filter((field) => field?.slug && isRequiredField(field))
     .filter((field) =>
-      isEmptyCustomFieldValue(savedValues[field.slug], field.type),
+      isEmptyCustomFieldValue(savedValues[field.slug], field.type)
     )
     .map((field) => field.label || field.name || field.slug);
 };
@@ -156,7 +151,7 @@ export default function LocationCustomFields({
   const [savingSelection, setSavingSelection] = useState(false);
 
   const normalizedModuleKey = String(moduleKey || "").trim().toLowerCase();
-
+  const [globalRequiredFields, setGlobalRequiredFields] = useState([]);
   const normalizedValues = useMemo(
     () => parseSavedValues(values),
     [values],
@@ -216,9 +211,28 @@ export default function LocationCustomFields({
         if (!mounted) return;
 
         setFields(customFieldList);
-        setGlobalSelectedFields(
-          Array.isArray(selectionResult.data) ? selectionResult.data : [],
+        const selectionData = selectionResult.data || {};
+
+        const selectedFields = Array.isArray(selectionData)
+          ? selectionData
+          : selectionData.selectedFields || [];
+
+        const requiredFields = Array.isArray(selectionData)
+          ? []
+          : selectionData.requiredFields || [];
+
+        setGlobalSelectedFields(selectedFields);
+
+        setGlobalRequiredFields(
+          requiredFields.filter((slug) => selectedFields.includes(slug))
         );
+
+        const configuredFields = customFieldList.map((field) => ({
+          ...field,
+          required: requiredFields.includes(field.slug),
+        }));
+
+        onFieldsLoaded?.(configuredFields);
 
         onFieldsLoaded?.(customFieldList);
       } catch (error) {
@@ -306,6 +320,11 @@ export default function LocationCustomFields({
 
     const nextGlobalSelection = [...new Set(selectedSlugs || [])];
 
+    // Keep required fields only if they are still selected.
+    const nextRequiredFields = globalRequiredFields.filter((slug) =>
+      nextGlobalSelection.includes(slug)
+    );
+
     try {
       setSavingSelection(true);
 
@@ -317,24 +336,33 @@ export default function LocationCustomFields({
           body: JSON.stringify({
             moduleKey: normalizedModuleKey,
             selectedFields: nextGlobalSelection,
+            requiredFields: nextRequiredFields,
           }),
-        },
+        }
       );
 
       const result = await response.json();
 
       if (!response.ok || !result?.success) {
         throw new Error(
-          result?.message || "Failed to save custom field selection.",
+          result?.message || "Failed to save custom field selection."
         );
       }
 
-      // Use the saved selection returned by the API.
+      const savedData = result.data || {};
+
       setGlobalSelectedFields(
-        Array.isArray(result.data) ? result.data : nextGlobalSelection,
+        Array.isArray(savedData)
+          ? savedData
+          : savedData.selectedFields || nextGlobalSelection
       );
 
-      // Add default values only for newly selected fields.
+      setGlobalRequiredFields(
+        Array.isArray(savedData)
+          ? nextRequiredFields
+          : savedData.requiredFields || nextRequiredFields
+      );
+
       const updatedValues = { ...normalizedValues };
 
       nextGlobalSelection.forEach((slug) => {
@@ -354,7 +382,51 @@ export default function LocationCustomFields({
       setSavingSelection(false);
     }
   };
+  const handleRequiredChange = async (slug, checked) => {
+    if (disabled || savingSelection) return;
 
+    const nextRequiredFields = checked
+      ? [...new Set([...globalRequiredFields, slug])]
+      : globalRequiredFields.filter((item) => item !== slug);
+
+    try {
+      setSavingSelection(true);
+
+      const response = await apiFetch(
+        "/api/custom_fields/module-selection",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            moduleKey: normalizedModuleKey,
+            selectedFields: globalSelectedFields,
+            requiredFields: nextRequiredFields,
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result?.success) {
+        throw new Error(
+          result?.message || "Failed to update required fields."
+        );
+      }
+
+      const savedData = result.data || {};
+
+      setGlobalRequiredFields(
+        Array.isArray(savedData)
+          ? nextRequiredFields
+          : savedData.requiredFields || nextRequiredFields
+      );
+
+    } catch (error) {
+      console.error("REQUIRED FIELD UPDATE ERROR:", error);
+    } finally {
+      setSavingSelection(false);
+    }
+  };
   if (loading) {
     return (
       <Card>
@@ -400,12 +472,33 @@ export default function LocationCustomFields({
                 key={field.id}
                 className={getColumnClass(field.bsColumn)}
               >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-medium">
+                    {field.name || field.label || field.slug}
+                  </span>
+
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={globalRequiredFields.includes(field.slug)}
+                      onChange={(e) =>
+                        handleRequiredChange(field.slug, e.target.checked)
+                      }
+                      disabled={disabled || savingSelection}
+                    />
+
+                    Required
+                  </label>
+                </div>
                 <CustomFieldInput
-                  field={field}
+                  field={{
+                    ...field,
+                    required: globalRequiredFields.includes(field.slug),
+                  }}
                   value={
                     Object.prototype.hasOwnProperty.call(
                       normalizedValues,
-                      field.slug,
+                      field.slug
                     )
                       ? normalizeSavedValue(field, normalizedValues[field.slug])
                       : getDefaultValue(field)

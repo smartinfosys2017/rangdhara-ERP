@@ -25,78 +25,101 @@ const MODULE_FIELD_MAP = {
   // PRODUCTION
   production: "production",
 
-  // Company
+  // COMPANY
   company: "company",
 
-  // Roles (selection + order is stored PER ROLE)
+  // ROLES AND USERS
   roles: "roles",
   users: "users",
+
+  // DOCUMENTS
+  documents: "documents",
 };
 
-// Only these modules store a separate selection for each record.
-// All other modules keep ONE selection per module (recordKey = "").
-const RECORD_KEY_MODULES = ["roles"];
+const ROLE_MODULES = ["roles"];
 
-const getRecordKey = (moduleKey, rawRecordKey) =>
-  RECORD_KEY_MODULES.includes(moduleKey)
-    ? String(rawRecordKey ?? "").trim()
-    : "";
+const normalizeSlugs = (list) => [
+  ...new Set(
+    (Array.isArray(list) ? list : [])
+      .map((item) => String(item ?? "").trim())
+      .filter(Boolean)
+  ),
+];
+
+const getModuleKey = (value) =>
+  String(value || "").trim().toLowerCase();
+
+const getRoleId = (moduleKey, rawRoleId) => {
+  if (!ROLE_MODULES.includes(moduleKey)) return "";
+
+  return String(rawRoleId ?? "").trim();
+};
+
+const getSelectionWhere = (moduleKey, roleId) => ({
+  moduleKey,
+  recordKey: "",
+  roleId,
+});
+
+const fail = (message, status = 400, extra = {}) =>
+  NextResponse.json(
+    {
+      success: false,
+      message,
+      ...extra,
+    },
+    { status }
+  );
 
 // ======================================================
-// GET - FETCH SELECTED CUSTOM FIELDS (ordered)
+// GET - FETCH SELECTED AND REQUIRED CUSTOM FIELDS
 // ======================================================
 
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
 
-    const moduleKey = String(searchParams.get("moduleKey") || "")
-      .trim()
-      .toLowerCase();
+    const moduleKey = getModuleKey(searchParams.get("moduleKey"));
 
     if (!Object.prototype.hasOwnProperty.call(MODULE_FIELD_MAP, moduleKey)) {
-      return NextResponse.json(
-        { success: false, message: "Invalid moduleKey." },
-        { status: 400 },
-      );
+      return fail("Invalid moduleKey.");
     }
 
-    const recordKey = getRecordKey(moduleKey, searchParams.get("recordKey"));
+    const roleId = getRoleId(moduleKey, searchParams.get("roleId"));
 
-    // Roles must always say WHICH role.
-    if (RECORD_KEY_MODULES.includes(moduleKey) && !recordKey) {
-      return NextResponse.json(
-        { success: false, message: "recordKey is required." },
-        { status: 400 },
-      );
+    if (ROLE_MODULES.includes(moduleKey) && !roleId) {
+      return fail("roleId is required.");
     }
 
-    let selection = await prisma.customFieldModuleSelection.findFirst({
-      where: { moduleKey, recordKey },
+    const where = getSelectionWhere(moduleKey, roleId);
+
+    const selection = await prisma.customFieldModuleSelection.findUnique({
+      where: {
+        moduleKey_recordKey_roleId: where,
+      },
+      select: {
+        selectedFields: true,
+        requiredFields: true,
+      },
     });
 
-    if (!selection && RECORD_KEY_MODULES.includes(moduleKey)) {
-      const user = await getAuthenticatedUser();
-      const userId = user?.id ? String(user.id) : null;
-
-      selection = await prisma.customFieldModuleSelection.create({
-        data: {
-          moduleKey,
-          recordKey,
-          selectedFields: [],
-          createdBy: userId,
-          updatedBy: userId,
-        },
-      });
-    }
+    const selectedFields = selection?.selectedFields || [];
+    const requiredFields = (selection?.requiredFields || []).filter((slug) =>
+      selectedFields.includes(slug)
+    );
 
     return NextResponse.json({
       success: true,
       message: "Custom field selection fetched successfully.",
       moduleKey,
-      recordKey,
+      roleId,
       moduleField: MODULE_FIELD_MAP[moduleKey],
-      data: selection?.selectedFields || [],
+
+      // All modules receive the same response structure.
+      data: {
+        selectedFields,
+        requiredFields,
+      },
     });
   } catch (error) {
     console.error("CUSTOM FIELD MODULE GET ERROR:", error);
@@ -106,137 +129,145 @@ export async function GET(request) {
         success: false,
         message: error?.message || "Failed to load selected custom fields.",
       },
-      { status: 500 },
+      { status: 500 }
     );
   }
 }
 
 // ======================================================
-// PUT - SAVE SELECTED CUSTOM FIELDS (keeps the order)
+// PUT - SAVE SELECTED AND REQUIRED CUSTOM FIELDS
 // ======================================================
 
 export async function PUT(request) {
   try {
     const body = await request.json();
 
-    const moduleKey = String(body.moduleKey || "").trim().toLowerCase();
-
-    // Automatically identify fieldto from moduleKey.
+    const moduleKey = getModuleKey(body.moduleKey);
     const moduleField = MODULE_FIELD_MAP[moduleKey];
 
     if (!moduleField) {
-      return NextResponse.json(
-        { success: false, message: "Invalid moduleKey." },
-        { status: 400 },
-      );
+      return fail("Invalid moduleKey.");
     }
 
-    const recordKey = getRecordKey(moduleKey, body.recordKey);
+    const roleId = getRoleId(moduleKey, body.roleId);
 
-    if (RECORD_KEY_MODULES.includes(moduleKey) && !recordKey) {
-      return NextResponse.json(
-        { success: false, message: "recordKey is required." },
-        { status: 400 },
-      );
+    if (ROLE_MODULES.includes(moduleKey) && !roleId) {
+      return fail("roleId is required.");
+    }
+
+    if (!Array.isArray(body.selectedFields)) {
+      return fail("selectedFields must be an array.");
     }
 
     if (
-      body.selectedFields !== undefined &&
-      !Array.isArray(body.selectedFields)
+      body.requiredFields !== undefined &&
+      !Array.isArray(body.requiredFields)
     ) {
-      return NextResponse.json(
-        { success: false, message: "selectedFields must be an array." },
-        { status: 400 },
-      );
+      return fail("requiredFields must be an array.");
     }
 
-    // Remove blanks/duplicates but KEEP the order sent by the client.
-    const selectedFields = Array.isArray(body.selectedFields)
-      ? [
-        ...new Set(
-          body.selectedFields
-            .map((field) => String(field).trim())
-            .filter(Boolean),
-        ),
-      ]
-      : [];
+    // Preserve the frontend selection order.
+    const selectedFields = normalizeSlugs(body.selectedFields);
+
+    // Required fields are supported for EVERY module.
+    const requiredFields = normalizeSlugs(body.requiredFields);
+
+    // Required fields must also be selected.
+    const invalidRequiredFields = requiredFields.filter(
+      (slug) => !selectedFields.includes(slug)
+    );
+
+    if (invalidRequiredFields.length > 0) {
+      return fail(
+        "Required fields must also be selected.",
+        400,
+        { invalidRequiredFields }
+      );
+    }
 
     const user = await getAuthenticatedUser();
 
     if (!user?.id) {
-      return NextResponse.json(
-        { success: false, message: "Unauthorized. Please log in again." },
-        { status: 401 },
-      );
+      return fail("Unauthorized. Please log in again.", 401);
     }
 
-    // Validate active custom fields belonging to the correct category.
+    // Validate selected custom fields against their module category.
     const validFields = selectedFields.length
       ? await prisma.customField.findMany({
-        where: {
-          fieldto: moduleField,
-          slug: { in: selectedFields },
-          disabled: false,
-          deletedAt: null,
-        },
-        select: { slug: true },
-      })
+          where: {
+            fieldto: moduleField,
+            slug: { in: selectedFields },
+            disabled: false,
+            deletedAt: null,
+          },
+          select: {
+            slug: true,
+          },
+        })
       : [];
 
     const validSet = new Set(validFields.map((field) => field.slug));
 
-    // IMPORTANT: findMany returns rows in database order, NOT the
-    // requested order. Rebuild from selectedFields so the sort order
-    // chosen by the user is preserved.
-    const orderedSlugs = selectedFields.filter((slug) => validSet.has(slug));
+    // Preserve the original selection order.
+    const orderedSlugs = selectedFields.filter((slug) =>
+      validSet.has(slug)
+    );
 
     if (orderedSlugs.length !== selectedFields.length) {
-      return NextResponse.json(
+      return fail(
+        "One or more selected custom fields are invalid.",
+        400,
         {
-          success: false,
-          message: "One or more selected custom fields are invalid.",
           moduleKey,
           moduleField,
           requestedFields: selectedFields,
           validFields: orderedSlugs,
-        },
-        { status: 400 },
+        }
       );
     }
 
-    const existingSelection =
-      await prisma.customFieldModuleSelection.findFirst({
-        where: { moduleKey, recordKey },
-        select: { id: true },
-      });
+    // Save only required fields that are selected and valid.
+    const orderedRequiredFields = requiredFields.filter((slug) =>
+      orderedSlugs.includes(slug)
+    );
 
-    const selection = existingSelection
-      ? await prisma.customFieldModuleSelection.update({
-        where: { id: existingSelection.id },
-        data: {
-          selectedFields: orderedSlugs,
-          updatedBy: String(user.id),
-        },
-      })
-      : await prisma.customFieldModuleSelection.create({
-        data: {
-          moduleKey,
-          recordKey,
-          selectedFields: orderedSlugs,
-          createdBy: String(user.id),
-          updatedBy: String(user.id),
-        },
-      });
+    const where = getSelectionWhere(moduleKey, roleId);
+
+    const selection = await prisma.customFieldModuleSelection.upsert({
+      where: {
+        moduleKey_recordKey_roleId: where,
+      },
+
+      create: {
+        ...where,
+        selectedFields: orderedSlugs,
+        requiredFields: orderedRequiredFields,
+        createdBy: String(user.id),
+        updatedBy: String(user.id),
+      },
+
+      update: {
+        selectedFields: orderedSlugs,
+        requiredFields: orderedRequiredFields,
+        updatedBy: String(user.id),
+      },
+
+      select: {
+        selectedFields: true,
+        requiredFields: true,
+      },
+    });
 
     return NextResponse.json({
       success: true,
-      message: existingSelection
-        ? "Custom field selection updated successfully."
-        : "Custom field selection saved successfully.",
+      message: "Custom field configuration saved successfully.",
       moduleKey,
-      recordKey,
+      roleId,
       moduleField,
-      data: selection.selectedFields,
+      data: {
+        selectedFields: selection.selectedFields,
+        requiredFields: selection.requiredFields,
+      },
     });
   } catch (error) {
     console.error("CUSTOM FIELD MODULE PUT ERROR:", error);
@@ -244,9 +275,10 @@ export async function PUT(request) {
     return NextResponse.json(
       {
         success: false,
-        message: error?.message || "Failed to save custom field selection.",
+        message:
+          error?.message || "Failed to save custom field configuration.",
       },
-      { status: 500 },
+      { status: 500 }
     );
   }
 }

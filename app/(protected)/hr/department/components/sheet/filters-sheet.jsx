@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { CalendarDays, Search, X } from 'lucide-react';
 
+import { apiFetch } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Calendar } from '@/components/ui/calendar';
 
@@ -136,11 +138,87 @@ const UserFilter = ({ label, value, onChange, users }) => (
 );
 
 // ======================================================
+// TEXT / BOOLEAN / OPTION FILTERS
+// ======================================================
+
+const TextFilter = ({ label, placeholder, value, onChange }) => (
+    <div className="flex flex-col gap-2.5 px-5">
+        <span className="text-sm font-medium text-mono">
+            {label}
+        </span>
+
+        <Input
+            type="text"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder={placeholder}
+            autoComplete="off"
+        />
+    </div>
+);
+
+const OptionFilter = ({ label, value, onChange, options, placeholder }) => (
+    <div className="flex flex-col gap-2.5 px-5">
+        <span className="text-sm font-medium text-mono">
+            {label}
+        </span>
+
+        <Select
+            value={value || 'all'}
+            onValueChange={onChange}
+        >
+            <SelectTrigger className="w-full">
+                <SelectValue placeholder={placeholder || `Select ${label}`} />
+            </SelectTrigger>
+
+            <SelectContent>
+                <SelectItem value="all">
+                    All
+                </SelectItem>
+
+                {options.map((option) => (
+                    <SelectItem
+                        key={String(option.value)}
+                        value={String(option.value)}
+                    >
+                        {option.label}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    </div>
+);
+
+// ======================================================
 // DEPARTMENT FILTER SHEET
 // ======================================================
 
 export function StoreClientFiltersSheet({
     trigger,
+
+    descriptionFilter,
+    setDescriptionFilter,
+
+    departmentEmailFilter,
+    setDepartmentEmailFilter,
+
+    departmentMobileFilter,
+    setDepartmentMobileFilter,
+
+    departmentWhatsappFilter,
+    setDepartmentWhatsappFilter,
+
+    roleIdFilter,
+    setRoleIdFilter,
+
+    staffIdFilter,
+    setStaffIdFilter,
+
+    isDefaultFilter,
+    setIsDefaultFilter,
+
+    enableNameInTicketSectionFilter,
+    setEnableNameInTicketSectionFilter,
 
     createdFrom,
     setCreatedFrom,
@@ -161,13 +239,37 @@ export function StoreClientFiltersSheet({
     searchInput,
     setSearchInput,
     handleSearch,
+    onFiltersChange,
 }) {
     const [open, setOpen] = useState(false);
 
     const [users, setUsers] = useState([]);
     const [usersLoading, setUsersLoading] = useState(false);
+    const [roles, setRoles] = useState([]);
+    const [staffMembers, setStaffMembers] = useState([]);
 
     // Draft filter values
+    const [draftDescription, setDraftDescription] = useState(
+        descriptionFilter || '',
+    );
+    const [draftDepartmentEmail, setDraftDepartmentEmail] = useState(
+        departmentEmailFilter || '',
+    );
+    const [draftDepartmentMobile, setDraftDepartmentMobile] = useState(
+        departmentMobileFilter || '',
+    );
+    const [draftDepartmentWhatsapp, setDraftDepartmentWhatsapp] = useState(
+        departmentWhatsappFilter || '',
+    );
+    const [draftRoleId, setDraftRoleId] = useState(roleIdFilter || 'all');
+    const [draftStaffId, setDraftStaffId] = useState(staffIdFilter || 'all');
+    const [draftIsDefault, setDraftIsDefault] = useState(
+        isDefaultFilter || 'all',
+    );
+    const [draftEnableTicketName, setDraftEnableTicketName] = useState(
+        enableNameInTicketSectionFilter || 'all',
+    );
+
     const [createdDate, setCreatedDate] = useState(
         () => toDateRange(createdFrom, createdTo),
     );
@@ -185,7 +287,7 @@ export function StoreClientFiltersSheet({
     );
 
     // ==================================================
-    // LOAD USERS
+    // LOAD USERS, ROLES & STAFF
     // ==================================================
 
     useEffect(() => {
@@ -193,36 +295,82 @@ export function StoreClientFiltersSheet({
 
         let cancelled = false;
 
-        const fetchUsers = async () => {
+        const fetchFilterOptions = async () => {
             try {
                 setUsersLoading(true);
 
-                const response = await fetch(
-                    '/api/inventory/filter-users',
-                    { cache: 'no-store' },
-                );
+                const [usersRes, rolesRes, staffRes] = await Promise.all([
+                    apiFetch('/api/inventory/filter-users', { cache: 'no-store' }),
+                    apiFetch('/api/user-management/roles?limit=1000', { cache: 'no-store' }),
+                    apiFetch('/api/staff?limit=10000', { cache: 'no-store' }),
+                ]);
 
-                const result = await response.json();
-
-                if (!response.ok || !result.success) {
-                    throw new Error(
-                        result.message || 'Failed to load users.',
-                    );
-                }
+                const [usersResult, rolesResult, staffResult] = await Promise.all([
+                    usersRes.json().catch(() => ({})),
+                    rolesRes.json().catch(() => ({})),
+                    staffRes.json().catch(() => ({})),
+                ]);
 
                 if (!cancelled) {
-                    setUsers(
-                        (result.data || []).map((user) => ({
-                            ...user,
-                            id: String(user.id),
-                        })),
-                    );
+                    if (usersRes.ok && usersResult.success) {
+                        setUsers(
+                            (usersResult.data || []).map((user) => ({
+                                ...user,
+                                id: String(user.id),
+                            })),
+                        );
+                    } else {
+                        setUsers([]);
+                    }
+
+                    if (rolesRes.ok && rolesResult.success !== false) {
+                        const roleList = Array.isArray(rolesResult)
+                            ? rolesResult
+                            : Array.isArray(rolesResult.data)
+                              ? rolesResult.data
+                              : [];
+                        setRoles(
+                            roleList.map((role) => ({
+                                value: String(role.id),
+                                label: role.name || String(role.id),
+                            })),
+                        );
+                    } else {
+                        setRoles([]);
+                    }
+
+                    if (staffRes.ok && staffResult.success !== false) {
+                        const staffList = Array.isArray(staffResult)
+                            ? staffResult
+                            : Array.isArray(staffResult.data)
+                              ? staffResult.data
+                              : Array.isArray(staffResult.data?.staff)
+                                ? staffResult.data.staff
+                                : [];
+                        setStaffMembers(
+                            staffList.map((person) => ({
+                                value: String(person.id),
+                                label:
+                                    person.name ||
+                                    person.fullName ||
+                                    [person.firstName, person.lastName]
+                                        .filter(Boolean)
+                                        .join(' ') ||
+                                    person.email ||
+                                    String(person.id),
+                            })),
+                        );
+                    } else {
+                        setStaffMembers([]);
+                    }
                 }
             } catch (error) {
-                console.error('FILTER USERS ERROR:', error);
+                console.error('FILTER OPTIONS ERROR:', error);
 
                 if (!cancelled) {
                     setUsers([]);
+                    setRoles([]);
+                    setStaffMembers([]);
                 }
             } finally {
                 if (!cancelled) {
@@ -231,7 +379,7 @@ export function StoreClientFiltersSheet({
             }
         };
 
-        void fetchUsers();
+        void fetchFilterOptions();
 
         return () => {
             cancelled = true;
@@ -245,6 +393,15 @@ export function StoreClientFiltersSheet({
     useEffect(() => {
         if (!open) return;
 
+        setDraftDescription(descriptionFilter || '');
+        setDraftDepartmentEmail(departmentEmailFilter || '');
+        setDraftDepartmentMobile(departmentMobileFilter || '');
+        setDraftDepartmentWhatsapp(departmentWhatsappFilter || '');
+        setDraftRoleId(roleIdFilter || 'all');
+        setDraftStaffId(staffIdFilter || 'all');
+        setDraftIsDefault(isDefaultFilter || 'all');
+        setDraftEnableTicketName(enableNameInTicketSectionFilter || 'all');
+
         setCreatedDate(toDateRange(createdFrom, createdTo));
         setUpdatedDate(toDateRange(updatedFrom, updatedTo));
 
@@ -252,6 +409,14 @@ export function StoreClientFiltersSheet({
         setDraftUpdatedBy(updatedByFilter || 'all');
     }, [
         open,
+        descriptionFilter,
+        departmentEmailFilter,
+        departmentMobileFilter,
+        departmentWhatsappFilter,
+        roleIdFilter,
+        staffIdFilter,
+        isDefaultFilter,
+        enableNameInTicketSectionFilter,
         createdFrom,
         createdTo,
         updatedFrom,
@@ -265,6 +430,18 @@ export function StoreClientFiltersSheet({
     // ==================================================
 
     const handleApply = () => {
+        setDescriptionFilter(draftDescription.trim());
+        setDepartmentEmailFilter(draftDepartmentEmail.trim());
+        setDepartmentMobileFilter(draftDepartmentMobile.trim());
+        setDepartmentWhatsappFilter(draftDepartmentWhatsapp.trim());
+
+        setRoleIdFilter(draftRoleId === 'all' ? '' : draftRoleId);
+        setStaffIdFilter(draftStaffId === 'all' ? '' : draftStaffId);
+        setIsDefaultFilter(draftIsDefault === 'all' ? '' : draftIsDefault);
+        setEnableNameInTicketSectionFilter(
+            draftEnableTicketName === 'all' ? '' : draftEnableTicketName,
+        );
+
         setCreatedFrom(toDateString(createdDate?.from));
         setCreatedTo(toDateString(createdDate?.to));
 
@@ -279,6 +456,7 @@ export function StoreClientFiltersSheet({
             draftUpdatedBy === 'all' ? '' : draftUpdatedBy,
         );
 
+        onFiltersChange?.();
         setOpen(false);
     };
 
@@ -303,6 +481,24 @@ export function StoreClientFiltersSheet({
     // ==================================================
 
     const handleReset = () => {
+        setDraftDescription('');
+        setDraftDepartmentEmail('');
+        setDraftDepartmentMobile('');
+        setDraftDepartmentWhatsapp('');
+        setDraftRoleId('all');
+        setDraftStaffId('all');
+        setDraftIsDefault('all');
+        setDraftEnableTicketName('all');
+
+        setDescriptionFilter('');
+        setDepartmentEmailFilter('');
+        setDepartmentMobileFilter('');
+        setDepartmentWhatsappFilter('');
+        setRoleIdFilter('');
+        setStaffIdFilter('');
+        setIsDefaultFilter('');
+        setEnableNameInTicketSectionFilter('');
+
         setCreatedDate({
             from: undefined,
             to: undefined,
@@ -327,6 +523,7 @@ export function StoreClientFiltersSheet({
 
         setSearchInput('');
         handleSearch('');
+        onFiltersChange?.();
 
         setOpen(false);
     };
@@ -388,6 +585,77 @@ export function StoreClientFiltersSheet({
                                     </button>
                                 )}
                             </div>
+                        </div>
+
+                        <div className="my-5 border-b border-border" />
+
+                        {/* DEPARTMENT FIELD FILTERS */}
+                        <div className="space-y-5 pb-5">
+                            <TextFilter
+                                label="Description"
+                                placeholder="Filter by description"
+                                value={draftDescription}
+                                onChange={setDraftDescription}
+                            />
+
+                            <TextFilter
+                                label="Department Email"
+                                placeholder="Filter by email"
+                                value={draftDepartmentEmail}
+                                onChange={setDraftDepartmentEmail}
+                            />
+
+                            <TextFilter
+                                label="Department Mobile"
+                                placeholder="Filter by mobile"
+                                value={draftDepartmentMobile}
+                                onChange={setDraftDepartmentMobile}
+                            />
+
+                            <TextFilter
+                                label="Department WhatsApp"
+                                placeholder="Filter by WhatsApp"
+                                value={draftDepartmentWhatsapp}
+                                onChange={setDraftDepartmentWhatsapp}
+                            />
+
+                            <OptionFilter
+                                label="Role"
+                                value={draftRoleId}
+                                onChange={setDraftRoleId}
+                                options={roles}
+                                placeholder="Select role"
+                            />
+
+                            <OptionFilter
+                                label="Staff"
+                                value={draftStaffId}
+                                onChange={setDraftStaffId}
+                                options={staffMembers}
+                                placeholder="Select staff"
+                            />
+
+                            <OptionFilter
+                                label="Default"
+                                value={draftIsDefault}
+                                onChange={setDraftIsDefault}
+                                options={[
+                                    { value: 'true', label: 'Yes' },
+                                    { value: 'false', label: 'No' },
+                                ]}
+                                placeholder="Select default"
+                            />
+
+                            <OptionFilter
+                                label="Show in Ticket Section"
+                                value={draftEnableTicketName}
+                                onChange={setDraftEnableTicketName}
+                                options={[
+                                    { value: 'true', label: 'Yes' },
+                                    { value: 'false', label: 'No' },
+                                ]}
+                                placeholder="Select option"
+                            />
                         </div>
 
                         <div className="my-5 border-b border-border" />

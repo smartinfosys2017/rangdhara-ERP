@@ -70,6 +70,153 @@ async function attachUserNames(departments) {
   }));
 }
 
+// ======================================================
+// Replace the GET, POST and PUT handlers in your
+// app/api/hr/departments/route.js with the code below.
+// Keep your existing imports, helpers (checkMenuAccess,
+// attachUserNames, normalizeCustomFields, systemLog,
+// generateReferenceCode, getAuthenticatedUser) and DELETE.
+// ======================================================
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^\+?[0-9\s\-()]{7,20}$/;
+
+// Relations returned to the list / edit dialog
+const departmentInclude = {
+  roles: { select: { id: true, name: true } },
+  staff: {
+    select: {
+      id: true,
+      userId: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+    },
+  },
+  _count: { select: { roles: true, staff: true } },
+};
+
+// ======================================================
+// HELPER - VALIDATE + NORMALIZE BODY
+// ======================================================
+
+const text = (value) =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+
+const hasKey = (body, key) =>
+  Object.prototype.hasOwnProperty.call(body, key);
+
+async function parseDepartmentBody(body, { isUpdate = false } = {}) {
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+
+  if (!name) return { error: "Department name is required." };
+  if (name.length > 255) {
+    return { error: "Department name cannot exceed 255 characters." };
+  }
+
+  const departmentEmail = text(body.departmentEmail);
+  const departmentMobile = text(body.departmentMobile);
+  const departmentWhatsapp = text(body.departmentWhatsapp);
+
+  if (departmentEmail && !EMAIL_REGEX.test(departmentEmail)) {
+    return { error: "Enter a valid department email address." };
+  }
+  if (departmentMobile && !PHONE_REGEX.test(departmentMobile)) {
+    return { error: "Enter a valid department mobile number." };
+  }
+  if (departmentWhatsapp && !PHONE_REGEX.test(departmentWhatsapp)) {
+    return { error: "Enter a valid department WhatsApp number." };
+  }
+
+  // Scalar fields. On update, only touch fields that were sent.
+  const data = { name };
+
+  const scalar = {
+    description: text(body.description),
+    departmentEmail,
+    departmentMobile,
+    departmentWhatsapp,
+  };
+
+  Object.entries(scalar).forEach(([key, value]) => {
+    if (!isUpdate || hasKey(body, key)) data[key] = value;
+  });
+
+  if (!isUpdate || hasKey(body, "isDefault")) {
+    data.isDefault = body.isDefault === true || body.isDefault === "true";
+  }
+
+  if (!isUpdate || hasKey(body, "enableNameInTicketSection")) {
+    data.enableNameInTicketSection = Boolean(body.enableNameInTicketSection);
+  }
+
+  // ------------------------------------------------
+  // ROLE (single) -> Department.roles
+  // ------------------------------------------------
+  let roleIds; // undefined = leave untouched (update only)
+
+  if (!isUpdate || hasKey(body, "roleId")) {
+    const roleId = text(body.roleId);
+
+    if (roleId) {
+      const role = await prisma.userRole.findFirst({
+        where: { id: roleId, isTrashed: false },
+        select: { id: true },
+      });
+
+      if (!role) return { error: "Selected role was not found." };
+
+      roleIds = [role.id];
+    } else {
+      roleIds = [];
+    }
+  }
+
+  // ------------------------------------------------
+  // STAFF (multiple) -> Department.staff
+  // Accepts StaffUser ids OR the linked User ids.
+  // ------------------------------------------------
+  let staffIds; // undefined = leave untouched (update only)
+
+  if (!isUpdate || hasKey(body, "staffIds")) {
+    const requested = Array.isArray(body.staffIds)
+      ? [...new Set(body.staffIds.map(String).filter(Boolean))]
+      : [];
+
+    if (requested.length > 0) {
+      const matches = await prisma.staffUser.findMany({
+        where: {
+          OR: [{ id: { in: requested } }, { userId: { in: requested } }],
+        },
+        select: { id: true, userId: true, isTrashed: true },
+      });
+
+      const active = matches.filter((member) => !member.isTrashed);
+
+      if (active.length === 0) {
+        console.error("DEPARTMENT STAFF LOOKUP:", { requested, matches });
+
+        return {
+          error:
+            matches.length > 0
+              ? "Selected staff members are trashed."
+              : "Selected users are not linked to a staff record.",
+        };
+      }
+
+      staffIds = active.map((member) => member.id);
+    } else {
+      staffIds = [];
+    }
+
+    // Staff require a role
+    if (staffIds.length > 0 && roleIds !== undefined && roleIds.length === 0) {
+      return { error: "Select a role for the chosen staff." };
+    }
+  }
+
+  return { data, roleIds, staffIds };
+}
 
 // ======================================================
 // GET - FETCH DEPARTMENTS
@@ -84,10 +231,7 @@ export async function GET(request) {
 
     const id = searchParams.get("id");
 
-    const page = Math.max(
-      Number(searchParams.get("page") || 1),
-      1,
-    );
+    const page = Math.max(Number(searchParams.get("page") || 1), 1);
 
     const limit = Math.min(
       Math.max(Number(searchParams.get("limit") || 10), 1),
@@ -98,20 +242,25 @@ export async function GET(request) {
     const dir = searchParams.get("dir") === "desc" ? "desc" : "asc";
     const query = searchParams.get("query")?.trim() || "";
 
-    // USER FILTERS
     const createdBy = searchParams.get("createdBy")?.trim() || "";
     const updatedBy = searchParams.get("updatedBy")?.trim() || "";
 
-    // DATE FILTERS
+    const description = searchParams.get("description")?.trim() || "";
+    const departmentEmail = searchParams.get("departmentEmail")?.trim() || "";
+    const departmentMobile = searchParams.get("departmentMobile")?.trim() || "";
+    const departmentWhatsapp = searchParams.get("departmentWhatsapp")?.trim() || "";
+    const roleId = searchParams.get("roleId")?.trim() || "";
+    const staffId = searchParams.get("staffId")?.trim() || "";
+    const isDefault = searchParams.get("isDefault")?.trim() || "";
+    const enableNameInTicketSection =
+      searchParams.get("enableNameInTicketSection")?.trim() || "";
+
     const createdFrom = searchParams.get("createdFrom")?.trim() || "";
     const createdTo = searchParams.get("createdTo")?.trim() || "";
     const updatedFrom = searchParams.get("updatedFrom")?.trim() || "";
     const updatedTo = searchParams.get("updatedTo")?.trim() || "";
 
-    // ==================================================
-    // DATE VALIDATION AND RANGE
-    // India local timezone: UTC +05:30
-    // ==================================================
+    // ---------------- DATE RANGE (IST, UTC+05:30) ----------------
 
     const getDateRange = (from, to, label) => {
       const range = {};
@@ -133,74 +282,51 @@ export async function GET(request) {
         return date;
       };
 
-      if (from) {
-        range.gte = parseDate(from, "start");
-      }
+      if (from) range.gte = parseDate(from, "start");
 
       if (to) {
         const endDate = parseDate(to, "end");
-
-        // Include the complete selected end date.
         endDate.setTime(endDate.getTime() + 24 * 60 * 60 * 1000);
-
         range.lt = endDate;
       }
 
       return Object.keys(range).length ? range : undefined;
     };
 
-    // ==================================================
-    // GET SINGLE DEPARTMENT
-    // ==================================================
+    // ---------------- SINGLE DEPARTMENT ----------------
 
     if (id) {
       const departmentId = Number(id);
 
       if (!Number.isInteger(departmentId) || departmentId <= 0) {
         return NextResponse.json(
-          {
-            success: false,
-            message: "Valid department ID is required.",
-          },
+          { success: false, message: "Valid department ID is required." },
           { status: 400 },
         );
       }
 
       const department = await prisma.department.findUnique({
         where: { id: departmentId },
+        include: departmentInclude,
       });
 
       if (!department) {
         return NextResponse.json(
-          {
-            success: false,
-            message: "Department not found.",
-          },
+          { success: false, message: "Department not found." },
           { status: 404 },
         );
       }
 
       const [data] = await attachUserNames([department]);
 
-      return NextResponse.json({
-        success: true,
-        data,
-      });
+      return NextResponse.json({ success: true, data });
     }
 
-    // ==================================================
-    // BUILD WHERE CONDITIONS
-    // ==================================================
+    // ---------------- WHERE ----------------
 
     const where = {};
 
-    // ==================================================
-    // CUSTOM FIELD + DEPARTMENT NAME SEARCH
-    // ==================================================
-
     if (query) {
-      // Search department name using Prisma.
-      // Search all customFields JSON keys and values using PostgreSQL.
       const matchingCustomFieldRows = await prisma.$queryRaw`
         SELECT d."id"
         FROM "Department" AS d
@@ -208,107 +334,97 @@ export async function GET(request) {
           AND CAST(d."customFields" AS TEXT) ILIKE ${`%${query}%`}
       `;
 
-      const matchingCustomFieldIds =
-        matchingCustomFieldRows.map((row) => row.id);
+      const matchingCustomFieldIds = matchingCustomFieldRows.map(
+        (row) => row.id,
+      );
 
       where.OR = [
-        {
-          name: {
-            contains: query,
-            mode: "insensitive",
-          },
-        },
-        {
-          id: {
-            in: matchingCustomFieldIds,
-          },
-        },
+        { name: { contains: query, mode: "insensitive" } },
+        { description: { contains: query, mode: "insensitive" } },
+        { departmentEmail: { contains: query, mode: "insensitive" } },
+        { departmentMobile: { contains: query, mode: "insensitive" } },
+        { departmentWhatsapp: { contains: query, mode: "insensitive" } },
+        { id: { in: matchingCustomFieldIds } },
       ];
     }
 
-    // ==================================================
-    // CREATED BY FILTER
-    // ==================================================
+    if (createdBy) where.createby = createdBy;
+    if (updatedBy) where.updateby = updatedBy;
 
-    if (createdBy) {
-      where.createby = createdBy;
+    if (description) {
+      where.description = { contains: description, mode: "insensitive" };
+    }
+    if (departmentEmail) {
+      where.departmentEmail = { contains: departmentEmail, mode: "insensitive" };
+    }
+    if (departmentMobile) {
+      where.departmentMobile = { contains: departmentMobile, mode: "insensitive" };
+    }
+    if (departmentWhatsapp) {
+      where.departmentWhatsapp = {
+        contains: departmentWhatsapp,
+        mode: "insensitive",
+      };
+    }
+    if (roleId) {
+      where.roles = { some: { id: roleId } };
+    }
+    if (staffId) {
+      where.staff = {
+        some: {
+          OR: [{ id: staffId }, { userId: staffId }],
+        },
+      };
+    }
+    if (isDefault === "true" || isDefault === "false") {
+      where.isDefault = isDefault === "true";
+    }
+    if (
+      enableNameInTicketSection === "true" ||
+      enableNameInTicketSection === "false"
+    ) {
+      where.enableNameInTicketSection =
+        enableNameInTicketSection === "true";
     }
 
-    // ==================================================
-    // UPDATED BY FILTER
-    // ==================================================
+    const createdAtRange = getDateRange(createdFrom, createdTo, "created");
+    if (createdAtRange) where.createdAt = createdAtRange;
 
-    if (updatedBy) {
-      where.updateby = updatedBy;
-    }
+    const updatedAtRange = getDateRange(updatedFrom, updatedTo, "updated");
+    if (updatedAtRange) where.updatedAt = updatedAtRange;
 
-    // ==================================================
-    // CREATED DATE FILTER
-    // ==================================================
-
-    const createdAtRange = getDateRange(
-      createdFrom,
-      createdTo,
-      "created",
-    );
-
-    if (createdAtRange) {
-      where.createdAt = createdAtRange;
-    }
-
-    // ==================================================
-    // UPDATED DATE FILTER
-    // ==================================================
-
-    const updatedAtRange = getDateRange(
-      updatedFrom,
-      updatedTo,
-      "updated",
-    );
-
-    if (updatedAtRange) {
-      where.updatedAt = updatedAtRange;
-    }
-
-    // ==================================================
-    // SORT
-    // ==================================================
+    // ---------------- SORT ----------------
 
     const allowedSortFields = [
       "id",
       "name",
+      "description",
+      "departmentEmail",
+      "departmentMobile",
+      "departmentWhatsapp",
+      "isDefault",
+      "enableNameInTicketSection",
       "createdAt",
       "updatedAt",
     ];
 
-    const sortField = allowedSortFields.includes(sort)
-      ? sort
-      : "name";
+    const sortField = allowedSortFields.includes(sort) ? sort : "name";
 
-    const orderBy = {
-      [sortField]: dir,
-    };
+    const orderBy = { [sortField]: dir };
 
-    // ==================================================
-    // FETCH DEPARTMENTS
-    // ==================================================
+    // ---------------- FETCH ----------------
 
     const [total, departments] = await Promise.all([
-      prisma.department.count({
-        where,
-      }),
+      prisma.department.count({ where }),
 
       prisma.department.findMany({
         where,
         orderBy,
         skip: (page - 1) * limit,
         take: limit,
+        include: departmentInclude,
       }),
     ]);
-
-    // ==================================================
-    // ATTACH CREATOR AND UPDATER NAMES
-    // ==================================================
 
     const data = await attachUserNames(departments);
 
@@ -325,6 +441,14 @@ export async function GET(request) {
 
       filters: {
         query,
+        description,
+        departmentEmail,
+        departmentMobile,
+        departmentWhatsapp,
+        roleId,
+        staffId,
+        isDefault,
+        enableNameInTicketSection,
         createdBy,
         updatedBy,
         createdFrom,
@@ -333,12 +457,8 @@ export async function GET(request) {
         updatedTo,
       },
 
-      sorting: {
-        sort: sortField,
-        dir,
-      },
+      sorting: { sort: sortField, dir },
     });
-
   } catch (error) {
     console.error("GET DEPARTMENT ERROR:", error);
 
@@ -352,8 +472,6 @@ export async function GET(request) {
   }
 }
 
-
-
 // ======================================================
 // POST - CREATE DEPARTMENT
 // ======================================================
@@ -365,50 +483,29 @@ export async function POST(request) {
 
     const body = await request.json();
 
-    const name =
-      typeof body.name === "string" ? body.name.trim() : "";
+    const parsed = await parseDepartmentBody(body);
 
-    if (!name) {
+    if (parsed.error) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Department name is required.",
-        },
+        { success: false, message: parsed.error },
         { status: 400 },
       );
     }
 
-    if (name.length > 255) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Department name cannot exceed 255 characters.",
-        },
-        { status: 400 },
-      );
-    }
+    const { data, roleIds, staffIds } = parsed;
 
-    // GET AUTHENTICATED USER
     const user = await getAuthenticatedUser();
 
     if (!user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Unauthorized. Please log in again.",
-        },
+        { success: false, message: "Unauthorized. Please log in again." },
         { status: 401 },
       );
     }
 
-    // CHECK DUPLICATE
+    // DUPLICATE NAME
     const existingDepartment = await prisma.department.findFirst({
-      where: {
-        name: {
-          equals: name,
-          mode: "insensitive",
-        },
-      },
+      where: { name: { equals: data.name, mode: "insensitive" } },
     });
 
     if (existingDepartment) {
@@ -423,31 +520,40 @@ export async function POST(request) {
 
     const customFields = normalizeCustomFields(body.customFields);
 
-    // CREATE DEPARTMENT
-    const department = await prisma.department.create({
-      data: {
-        name,
-        ...(customFields !== undefined && { customFields }),
+    // CREATE (only one default department allowed)
+    const department = await prisma.$transaction(async (tx) => {
+      if (data.isDefault) {
+        await tx.department.updateMany({
+          where: { isDefault: true },
+          data: { isDefault: false },
+        });
+      }
 
-        createby: String(user.id),
-        lastSyncAt: new Date(),
-      },
+      return tx.department.create({
+        data: {
+          ...data,
+          ...(customFields !== undefined && { customFields }),
+
+          roles: { connect: roleIds.map((roleId) => ({ id: roleId })) },
+          staff: { connect: staffIds.map((staffId) => ({ id: staffId })) },
+
+          createby: String(user.id),
+          lastSyncAt: new Date(),
+        },
+        include: departmentInclude,
+      });
     });
-
-    const referenceCode = generateReferenceCode();
 
     await systemLog({
       event: "create",
       userId: String(user.id),
       entityId: String(department.id),
       entityType: "hr.department",
-      referenceCode,
+      referenceCode: generateReferenceCode(),
       description: `Department created: ${department.name}`,
       ipAddress:
-        request.headers
-          .get("x-forwarded-for")
-          ?.split(",")[0]
-          ?.trim() || null,
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        null,
     });
 
     return NextResponse.json(
@@ -484,74 +590,48 @@ export async function PUT(request) {
 
     const id = Number(body.id);
 
-    const name =
-      typeof body.name === "string" ? body.name.trim() : "";
-
     if (!id || Number.isNaN(id)) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Valid department ID is required.",
-        },
+        { success: false, message: "Valid department ID is required." },
         { status: 400 },
       );
     }
 
-    if (!name) {
+    const parsed = await parseDepartmentBody(body, { isUpdate: true });
+
+    if (parsed.error) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Department name is required.",
-        },
+        { success: false, message: parsed.error },
         { status: 400 },
       );
     }
 
-    if (name.length > 255) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Department name cannot exceed 255 characters.",
-        },
-        { status: 400 },
-      );
-    }
+    const { data, roleIds, staffIds } = parsed;
 
-    // GET AUTHENTICATED USER
     const user = await getAuthenticatedUser();
 
     if (!user?.id) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Unauthorized. Please log in again.",
-        },
+        { success: false, message: "Unauthorized. Please log in again." },
         { status: 401 },
       );
     }
 
-    // CHECK DEPARTMENT
     const existingDepartment = await prisma.department.findUnique({
       where: { id },
     });
 
     if (!existingDepartment) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "Department not found.",
-        },
+        { success: false, message: "Department not found." },
         { status: 404 },
       );
     }
 
-    // CHECK DUPLICATE NAME
+    // DUPLICATE NAME
     const duplicate = await prisma.department.findFirst({
       where: {
-        name: {
-          equals: name,
-          mode: "insensitive",
-        },
+        name: { equals: data.name, mode: "insensitive" },
         NOT: { id },
       },
     });
@@ -566,40 +646,52 @@ export async function PUT(request) {
       );
     }
 
-    // UPDATE DEPARTMENT
     const updateData = {
-      name,
+      ...data,
       updateby: String(user.id),
       lastSyncAt: new Date(),
     };
 
-    if (
-      Object.prototype.hasOwnProperty.call(body, "customFields")
-    ) {
-      updateData.customFields = normalizeCustomFields(
-        body.customFields,
-      );
+    if (hasKey(body, "customFields")) {
+      updateData.customFields = normalizeCustomFields(body.customFields);
     }
 
-    const department = await prisma.department.update({
-      where: { id },
-      data: updateData,
-    });
+    // `set` replaces the whole relation, so removed roles/staff are disconnected
+    if (roleIds !== undefined) {
+      updateData.roles = { set: roleIds.map((roleId) => ({ id: roleId })) };
+    }
 
-    const referenceCode = generateReferenceCode();
+    if (staffIds !== undefined) {
+      updateData.staff = {
+        set: staffIds.map((staffId) => ({ id: staffId })),
+      };
+    }
+
+    const department = await prisma.$transaction(async (tx) => {
+      if (data.isDefault) {
+        await tx.department.updateMany({
+          where: { isDefault: true, NOT: { id } },
+          data: { isDefault: false },
+        });
+      }
+
+      return tx.department.update({
+        where: { id },
+        data: updateData,
+        include: departmentInclude,
+      });
+    });
 
     await systemLog({
       event: "update",
       userId: String(user.id),
       entityId: String(department.id),
       entityType: "hr.department",
-      referenceCode,
+      referenceCode: generateReferenceCode(),
       description: `Department updated: ${department.name}`,
       ipAddress:
-        request.headers
-          .get("x-forwarded-for")
-          ?.split(",")[0]
-          ?.trim() || null,
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        null,
     });
 
     return NextResponse.json({

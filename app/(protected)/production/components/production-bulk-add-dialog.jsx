@@ -10,7 +10,7 @@ import {
     Search,
     Plus,
     Minus,
-    Trash2,
+    X,
 } from "lucide-react";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -73,16 +73,32 @@ const getToday = () => {
     return format(date, "yyyy-MM-dd");
 };
 
-const createEntry = () => ({
+
+const createEntry = (previous = null) => ({
     rowId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+
+    productionDate: previous?.productionDate || getToday(),
+    shiftId: previous?.shiftId || "",
+
     departmentIds: [],
     staffIds: [],
     machineId: "",
     itemId: "",
+    unitId: "",
     productionQuantity: "",
     remarks: "",
     customFields: {},
 });
+
+const isPristineEntry = (entry) =>
+    !entry.shiftId &&
+    !entry.machineId &&
+    !entry.itemId &&
+    entry.productionQuantity === "" &&
+    !String(entry.remarks || "").trim() &&
+    !(entry.departmentIds || []).length &&
+    !(entry.staffIds || []).length &&
+    !Object.keys(entry.customFields || {}).length;
 
 const getResponseList = (result) => {
     if (Array.isArray(result)) return result;
@@ -245,6 +261,7 @@ const getStaffName = (staff, positions = []) => {
 
     return designation ? `${name} (${designation})` : name;
 };
+
 // ======================================================
 // TOASTS
 // ======================================================
@@ -299,6 +316,7 @@ function SearchableDropdown({
     disabled,
     loading,
     error,
+    invalid = false,
 }) {
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
@@ -346,7 +364,10 @@ function SearchableDropdown({
                         role="combobox"
                         aria-expanded={open}
                         disabled={disabled || loading}
-                        className="h-9 w-full justify-between px-2.5 text-xs font-normal"
+                        className={`h-9 w-full justify-between px-2.5 text-xs font-normal ${invalid
+                            ? "border-destructive"
+                            : ""
+                            }`}
                     >
                         <span className="min-w-0 flex-1 truncate text-left">
                             {loading
@@ -449,7 +470,11 @@ function SearchableDropdown({
         </div>
     );
 }
+const DUPLICATE_SHIFT_MESSAGE =
+    "The data for the date-shift combination given below is incorrect. Kindly correct it.";
 
+const DUPLICATE_ITEM_MESSAGE =
+    "The same item cannot be selected more than once for the same production date. Kindly correct the entries.";
 // ======================================================
 // COMPONENT
 // ======================================================
@@ -459,17 +484,9 @@ export default function ProductionBulkAddDialog({
     closeDialog,
     onSuccess,
 }) {
-    const createTab = (name = "Production 1") => ({
-        tabId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        name,
-        productionDate: getToday(),
-        shiftId: "",
-        entries: [createEntry()],
-    });
 
-    const [tabs, setTabs] = useState([createTab()]);
-    const [addTabError, setAddTabError] = useState("");
-    const [activeTabId, setActiveTabId] = useState(null);
+    const [entries, setEntries] = useState(() => [createEntry()]);
+
     const [errors, setErrors] = useState({});
     const [saveErrors, setSaveErrors] = useState({});
     const [saving, setSaving] = useState(false);
@@ -486,14 +503,10 @@ export default function ProductionBulkAddDialog({
     const [loadingStaffByEntry, setLoadingStaffByEntry] = useState({});
 
     const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
-    const [commonErrors, setCommonErrors] = useState({});
 
-    const activeTab = tabs.find((tab) => tab.tabId === activeTabId) || tabs[0];
-
-    const entries = activeTab?.entries || [];
-    const productionDate = activeTab?.productionDate || "";
-    const shiftId = activeTab?.shiftId || "";
-
+    const showDuplicateAlert = (message) => {
+        showErrorToast(message);
+    };
     // ======================================================
     // INITIALIZE
     // ======================================================
@@ -501,13 +514,8 @@ export default function ProductionBulkAddDialog({
     useEffect(() => {
         if (!open) return;
 
-        const firstTab = createTab("Production 1");
-
-        setTabs([firstTab]);
-        setActiveTabId(firstTab.tabId);
-
         setErrors({});
-        setCommonErrors({});
+        setEntries([createEntry()]);
         setSaveErrors({});
         setStaffByEntry({});
         setLoadingStaffByEntry({});
@@ -695,6 +703,10 @@ export default function ProductionBulkAddDialog({
                         error,
                     );
 
+                    showErrorToast(
+                        error.message || "Failed to load staff for the selected departments.",
+                    );
+
                     setStaffByEntry((prev) => ({
                         ...prev,
                         [entry.rowId]: [],
@@ -733,114 +745,68 @@ export default function ProductionBulkAddDialog({
             })),
         [departments],
     );
+    const getDuplicateDateShiftRows = (entryList) => {
+        const combinations = new Map();
+        const duplicateRows = new Set();
 
-    const addProductionTab = () => {
-        setAddTabError("");
+        entryList.forEach((entry) => {
+            const date = entry.productionDate?.slice(0, 10);
+            const shiftId = entry.shiftId ? String(entry.shiftId) : "";
 
-        if (!activeTab?.productionDate) {
-            setAddTabError("productionDate");
-            return;
-        }
+            if (!date || !shiftId) return;
 
-        if (!activeTab?.shiftId) {
-            setAddTabError("shiftId");
-            return;
-        }
+            const key = `${date}_${shiftId}`;
 
-        const productionDate = activeTab.productionDate.slice(0, 10);
-        const shiftId = String(activeTab.shiftId);
+            if (combinations.has(key)) {
+                duplicateRows.add(entry.rowId);
+                duplicateRows.add(combinations.get(key));
+            } else {
+                combinations.set(key, entry.rowId);
+            }
+        });
 
-        const duplicateTab = tabs.find(
-            (tab) =>
-                tab.tabId !== activeTabId &&
-                tab.productionDate?.slice(0, 10) === productionDate &&
-                String(tab.shiftId) === shiftId
-        );
-
-        if (duplicateTab) {
-            setAddTabError("shiftId");
-
-            return;
-        }
-
-        const newTab = createTab(`Production ${tabs.length + 1}`);
-        setTabs((prev) => [...prev, newTab]);
-        setActiveTabId(newTab.tabId);
+        return duplicateRows;
     };
-
-    const removeProductionTab = (tabId) => {
-        if (tabs.length <= 1) return;
-
-        const remainingTabs = tabs.filter((tab) => tab.tabId !== tabId);
-
-        setTabs(remainingTabs);
-
-        if (activeTabId === tabId) {
-            setActiveTabId(remainingTabs[0].tabId);
-        }
-    };
-
-    const updateActiveTab = (field, value) => {
-        setAddTabError("");
-
-        setTabs((prev) =>
-            prev.map((tab) =>
-                tab.tabId === activeTabId
-                    ? { ...tab, [field]: value }
-                    : tab
-            )
-        );
-
-        setCommonErrors((prev) => ({
-            ...prev,
-            [activeTabId]: {
-                ...(prev[activeTabId] || {}),
-                [field]: "",
-            },
-        }));
-    };
-
-    const updateActiveTabEntries = (updater) => {
-        setTabs((prev) =>
-            prev.map((tab) =>
-                tab.tabId === activeTabId
-                    ? {
-                        ...tab,
-                        entries:
-                            typeof updater === "function"
-                                ? updater(tab.entries)
-                                : updater,
-                    }
-                    : tab
-            )
-        );
-    };
-
-    // Keep existing entry handlers working with the active tab.
-    const setEntries = (updater) => {
-        updateActiveTabEntries(updater);
-    };
-
-    // ======================================================
-    // ENTRY HELPERS
-    // ======================================================
 
     const updateEntry = (rowId, field, value) => {
-        setEntries((prev) =>
-            prev.map((entry) =>
-                entry.rowId === rowId
-                    ? { ...entry, [field]: value }
-                    : entry
-            )
+        const updatedEntries = entries.map((entry) =>
+            entry.rowId === rowId
+                ? { ...entry, [field]: value }
+                : entry
         );
 
-        setErrors((prev) => ({
-            ...prev,
-            [rowId]: {
-                ...(prev[rowId] || {}),
+        setEntries(updatedEntries);
+
+        setErrors((prev) => {
+            const next = { ...prev };
+
+            next[rowId] = {
+                ...(next[rowId] || {}),
                 [field]: "",
-            },
-        }));
+            };
+
+            if (field === "productionDate" || field === "shiftId") {
+                const duplicateRows = getDuplicateDateShiftRows(updatedEntries);
+
+                updatedEntries.forEach((entry) => {
+                    const rowErrors = { ...(next[entry.rowId] || {}) };
+
+                    if (duplicateRows.has(entry.rowId)) {
+                        rowErrors.duplicateDateShift = true;
+                    } else {
+                        delete rowErrors.duplicateDateShift;
+                    }
+
+                    next[entry.rowId] = rowErrors;
+                });
+
+                if (duplicateRows.has(rowId)) {
+                    showErrorToast(DUPLICATE_SHIFT_MESSAGE);
+                }
+            }
+
+            return next;
+        });
 
         setSaveErrors((prev) => {
             const next = { ...prev };
@@ -849,38 +815,46 @@ export default function ProductionBulkAddDialog({
         });
     };
 
-    // Insert a new entry right after the clicked one
+    // Add new row with previous date and shift
     const addEntryAfter = (rowId) => {
         setEntries((prev) => {
-            const index = prev.findIndex((entry) => entry.rowId === rowId);
+            const index = prev.findIndex(
+                (entry) => entry.rowId === rowId
+            );
+
+            if (index === -1) return prev;
+
+            const previous = prev[index];
             const next = [...prev];
-            next.splice(index + 1, 0, createEntry());
+
+            next.splice(index + 1, 0, createEntry(previous));
+
             return next;
         });
     };
 
+    // Remove entry
     const removeEntry = (rowId) => {
-        // Same behaviour as company info: removing the last row resets it
         if (entries.length <= 1) {
             clearEntry(rowId);
             return;
         }
 
-        setEntries((prev) => prev.filter((entry) => entry.rowId !== rowId));
+        setEntries((prev) =>
+            prev.filter((entry) => entry.rowId !== rowId)
+        );
 
-        const dropKey = (setter) =>
-            setter((prev) => {
-                const next = { ...prev };
-                delete next[rowId];
-                return next;
+        [setErrors, setSaveErrors, setStaffByEntry, setLoadingStaffByEntry]
+            .forEach((setter) => {
+                setter((prev) => {
+                    const next = { ...prev };
+                    delete next[rowId];
+                    return next;
+                });
             });
-
-        dropKey(setErrors);
-        dropKey(setSaveErrors);
-        dropKey(setStaffByEntry);
-        dropKey(setLoadingStaffByEntry);
     };
 
+    // Reset individual entry
     const clearEntry = (rowId) => {
         setEntries((prev) =>
             prev.map((entry) =>
@@ -889,8 +863,8 @@ export default function ProductionBulkAddDialog({
                         ...createEntry(),
                         rowId,
                     }
-                    : entry,
-            ),
+                    : entry
+            )
         );
 
         setErrors((prev) => {
@@ -908,11 +882,6 @@ export default function ProductionBulkAddDialog({
         setStaffByEntry((prev) => ({
             ...prev,
             [rowId]: [],
-        }));
-
-        setLoadingStaffByEntry((prev) => ({
-            ...prev,
-            [rowId]: false,
         }));
     };
 
@@ -946,16 +915,8 @@ export default function ProductionBulkAddDialog({
             (machine) => String(machine.id) === String(machineId)
         );
 
-        console.log("SELECTED MACHINE:", selectedMachine);
-        console.log("MACHINE DEPARTMENTS:", selectedMachine?.departmentIds);
-        console.log("MACHINE STAFF:", selectedMachine?.staffIds);
-        console.log("AVAILABLE DEPARTMENTS:", departments);
-
         const departmentIds = getMachineDepartmentIds(selectedMachine);
         const staffIds = getMachineStaffIds(selectedMachine);
-
-        console.log("FINAL DEPARTMENT IDS:", departmentIds);
-        console.log("FINAL STAFF IDS:", staffIds);
 
         setEntries((prev) =>
             prev.map((entry) =>
@@ -1061,166 +1022,137 @@ export default function ProductionBulkAddDialog({
     // VALIDATION
     // ======================================================
 
-    const validateEntries = () => {
+
+    const getEntriesToSave = () => {
+        const filledEntries = entries.filter(
+            (entry) => !isPristineEntry(entry)
+        );
+
+        return filledEntries.length ? filledEntries : entries.slice(0, 1);
+    };
+
+    const validateEntries = (entriesToValidate) => {
         const newErrors = {};
-        const newCommonErrors = {};
         const submittedCombinations = new Map();
 
         let valid = true;
-        const seenDateShift = new Set();
+        let duplicateShiftFound = false;
+        let duplicateItemFound = false;
 
-        for (const tab of tabs) {
-            const date = tab.productionDate?.slice(0, 10);
-            const shiftId = tab.shiftId ? String(tab.shiftId) : "";
+        const duplicateShiftRows =
+            getDuplicateDateShiftRows(entriesToValidate);
 
-            if (!date || !shiftId) continue;
+        entriesToValidate.forEach((entry) => {
+            const rowErrors = {};
 
-            const key = `${date}_${shiftId}`;
-
-            if (seenDateShift.has(key)) {
-                setCommonErrors((prev) => ({
-                    ...prev,
-                    [tab.tabId]: {
-                        ...(prev[tab.tabId] || {}),
-                        shiftId: "This shift is already added for the selected date.",
-                    },
-                }));
-
-                isValid = false;
-            } else {
-                seenDateShift.add(key);
-            }
-        }
-        tabs.forEach((tab) => {
             const selectedShift = shifts.find(
-                (shift) => String(shift.id) === String(tab.shiftId)
+                (shift) => String(shift.id) === String(entry.shiftId)
             );
 
-            const tabErrors = {};
+            const selectedMachine = machines.find(
+                (machine) => String(machine.id) === String(entry.machineId)
+            );
 
-            if (!tab.productionDate) {
-                tabErrors.productionDate = "Production date is required.";
-                valid = false;
+            const selectedItem = items.find(
+                (item) => String(getItemId(item)) === String(entry.itemId)
+            );
+
+            if (!entry.productionDate) {
+                rowErrors.productionDate = true;
             }
 
-            if (!tab.shiftId || !selectedShift) {
-                tabErrors.shiftId = "Please select a valid shift.";
-                valid = false;
+            if (!entry.shiftId || !selectedShift) {
+                rowErrors.shiftId = true;
             }
 
-            if (Object.keys(tabErrors).length > 0) {
-                newCommonErrors[tab.tabId] = tabErrors;
+            if (duplicateShiftRows.has(entry.rowId)) {
+                rowErrors.duplicateDateShift = true;
+                duplicateShiftFound = true;
             }
 
-            tab.entries.forEach((entry) => {
-                const rowErrors = {};
+            if (!entry.machineId || !selectedMachine) {
+                rowErrors.machineId = true;
+            }
 
-                const selectedMachine = machines.find(
-                    (machine) =>
-                        String(machine.id) === String(entry.machineId)
-                );
+            if (!entry.itemId || !selectedItem) {
+                rowErrors.itemId = true;
+            }
 
-                const selectedItem = items.find(
-                    (item) =>
-                        String(getItemId(item)) === String(entry.itemId)
-                );
+            // Duplicate item + date validation
+            if (entry.itemId && entry.productionDate) {
+                const key = `${entry.itemId}_${entry.productionDate.slice(0, 10)}`;
 
-                if (!entry.machineId || !selectedMachine) {
-                    rowErrors.machineId = "Please select a valid machine.";
-                }
+                if (submittedCombinations.has(key)) {
+                    duplicateItemFound = true;
 
-                if (!entry.itemId || !selectedItem) {
-                    rowErrors.itemId = "Please select a valid item.";
-                }
+                    const previousRowId = submittedCombinations.get(key);
 
-                // Check duplicate item/date combinations across all tabs.
-                if (entry.itemId && tab.productionDate) {
-                    const productionDay = tab.productionDate.slice(0, 10);
-                    const combinationKey = `${entry.itemId}_${productionDay}`;
-
-                    if (submittedCombinations.has(combinationKey)) {
-                        const previousRowId =
-                            submittedCombinations.get(combinationKey);
-
-                        const duplicateMessage =
-                            "This item is already selected for another entry on this date.";
-
-                        rowErrors.itemId = duplicateMessage;
-
-                        newErrors[previousRowId] = {
-                            ...(newErrors[previousRowId] || {}),
-                            itemId: duplicateMessage,
-                        };
-
-                        valid = false;
-                    } else {
-                        submittedCombinations.set(
-                            combinationKey,
-                            entry.rowId
-                        );
-                    }
-                }
-
-                if (entry.productionQuantity === "") {
-                    rowErrors.productionQuantity = "Quantity is required.";
-                } else if (
-                    !Number.isFinite(Number(entry.productionQuantity)) ||
-                    Number(entry.productionQuantity) <= 0
-                ) {
-                    rowErrors.productionQuantity =
-                        "Quantity must be greater than 0.";
-                }
-
-                const missingCustomFields =
-                    validateRequiredCustomFields(
-                        customFieldDefinitions,
-                        entry.customFields || {}
-                    );
-
-                if (missingCustomFields.length > 0) {
-                    rowErrors.customFields =
-                        `Required: ${missingCustomFields.join(", ")}`;
-                }
-
-                if (Object.keys(rowErrors).length > 0) {
-                    valid = false;
-
-                    newErrors[entry.rowId] = {
-                        ...(newErrors[entry.rowId] || {}),
-                        ...rowErrors,
+                    newErrors[previousRowId] = {
+                        ...(newErrors[previousRowId] || {}),
+                        duplicateDateItem: true,
                     };
+
+                    rowErrors.duplicateDateItem = true;
+                } else {
+                    submittedCombinations.set(key, entry.rowId);
                 }
-            });
+            }
+
+            if (entry.productionQuantity === "") {
+                rowErrors.productionQuantity = true;
+            } else if (
+                !Number.isFinite(Number(entry.productionQuantity)) ||
+                Number(entry.productionQuantity) <= 0
+            ) {
+                rowErrors.productionQuantity = true;
+            }
+
+            const missingCustomFields = validateRequiredCustomFields(
+                customFieldDefinitions,
+                entry.customFields || {}
+            );
+
+            if (missingCustomFields.length) {
+                rowErrors.customFields = true;
+            }
+
+            if (Object.keys(rowErrors).length) {
+                valid = false;
+
+                newErrors[entry.rowId] = {
+                    ...(newErrors[entry.rowId] || {}),
+                    ...rowErrors,
+                };
+            }
         });
 
         setErrors(newErrors);
-        setCommonErrors(newCommonErrors);
 
-        if (!valid) {
+        // Display only one alert for duplicate validation.
+        if (duplicateShiftFound) {
+            showErrorToast(DUPLICATE_SHIFT_MESSAGE);
+        } else if (duplicateItemFound) {
+            showErrorToast(DUPLICATE_ITEM_MESSAGE);
+        } else if (!valid) {
             showErrorToast(
-                "Please complete the common production details and required fields in every entry."
+                "Please complete the required production details in every entry."
             );
         }
 
         return valid;
     };
 
+
     // ======================================================
     // RESET AND CLOSE
     // ======================================================
 
     const resetForm = () => {
-        const firstTab = createTab("Production 1");
-
-        setTabs([firstTab]);
-        setActiveTabId(firstTab.tabId);
-        setAddTabError("");
-
+        setEntries([createEntry()]);
         setErrors({});
         setSaveErrors({});
         setStaffByEntry({});
         setLoadingStaffByEntry({});
-        setCommonErrors({});
     };
 
     const handleClose = () => {
@@ -1236,11 +1168,35 @@ export default function ProductionBulkAddDialog({
 
     const handleSaveAll = async () => {
         if (saving || loadingDropdowns) return;
-        if (!validateEntries()) return;
+
+        const entriesToSave = getEntriesToSave();
+
+        if (!validateEntries(entriesToSave)) return;
+
+        // Convert entries into the flat API payload.
+        const payloadEntries = entriesToSave.map((entry) => ({
+            rowId: entry.rowId,
+            productionDate: entry.productionDate?.slice(0, 10),
+            shiftId: String(entry.shiftId),
+            machineId: String(entry.machineId),
+            itemId: String(entry.itemId),
+            productionQuantity: Number(entry.productionQuantity),
+            remarks: entry.remarks?.trim() || "",
+            departmentIds: entry.departmentIds || [],
+            staffIds: entry.staffIds || [],
+            customFields: entry.customFields || {},
+        }));
+
+        if (!payloadEntries.length) {
+            showErrorToast("Please provide at least one production entry.");
+            return;
+        }
 
         setSaving(true);
 
         try {
+            console.log("BULK PRODUCTION PAYLOAD:", payloadEntries);
+
             const response = await fetch(API.production, {
                 method: "POST",
                 headers: {
@@ -1248,28 +1204,7 @@ export default function ProductionBulkAddDialog({
                 },
                 body: JSON.stringify({
                     bulk: true,
-
-                    tabs: tabs.map((tab) => ({
-                        tabId: tab.tabId,
-                        name: tab.name,
-                        productionDate: tab.productionDate?.slice(0, 10),
-                        shiftId: tab.shiftId,
-
-                        entries: tab.entries.map((entry) => ({
-                            rowId: entry.rowId,
-
-                            machineId: entry.machineId,
-                            itemId: String(entry.itemId),
-
-                            productionQuantity: Number(entry.productionQuantity),
-                            remarks: entry.remarks?.trim() || "",
-
-                            departmentIds: entry.departmentIds || [],
-                            staffIds: entry.staffIds || [],
-
-                            customFields: entry.customFields || {},
-                        })),
-                    })),
+                    entries: payloadEntries,
                 }),
             });
 
@@ -1320,7 +1255,6 @@ export default function ProductionBulkAddDialog({
                 );
 
                 resetForm();
-                // closeDialog?.();
                 return;
             }
 
@@ -1336,31 +1270,26 @@ export default function ProductionBulkAddDialog({
 
             setSaveErrors(errorMap);
 
-            // Remove only successfully saved rows.
+            // Remove successfully saved entries only.
             if (successfulIds.size > 0) {
-                setTabs((prev) => {
-                    const remainingTabs = prev
-                        .map((tab) => ({
-                            ...tab,
-                            entries: tab.entries.filter(
-                                (entry) => !successfulIds.has(String(entry.rowId))
-                            ),
-                        }))
-                        .filter((tab) => tab.entries.length > 0);
+                setEntries((prev) => {
+                    const remaining = prev.filter(
+                        (entry) => !successfulIds.has(String(entry.rowId)),
+                    );
 
-                    // If every submitted row was saved, start a fresh first tab.
-                    if (remainingTabs.length === 0) {
-                        const firstTab = createTab("Production 1");
-                        setActiveTabId(firstTab.tabId);
-                        return [firstTab];
-                    }
+                    return remaining.length > 0 ? remaining : [createEntry()];
+                });
 
-                    // Keep the current tab if it still exists; otherwise select the first.
-                    if (!remainingTabs.some((tab) => tab.tabId === activeTabId)) {
-                        setActiveTabId(remainingTabs[0].tabId);
-                    }
+                setErrors((prev) => {
+                    const next = { ...prev };
+                    successfulIds.forEach((id) => delete next[id]);
+                    return next;
+                });
 
-                    return remainingTabs;
+                setSaveErrors((prev) => {
+                    const next = { ...prev };
+                    successfulIds.forEach((id) => delete next[id]);
+                    return next;
                 });
 
                 showSuccessToast(
@@ -1374,11 +1303,6 @@ export default function ProductionBulkAddDialog({
                 } failed. Please correct the respective entries and try again.`,
             );
 
-            // IMPORTANT:
-            // Do not call onSuccess here.
-            // The parent callback may close the dialog.
-            // Keep the dialog open for failed entries.
-
         } catch (error) {
             console.error("BULK PRODUCTION ERROR:", error);
 
@@ -1390,6 +1314,10 @@ export default function ProductionBulkAddDialog({
         }
     };
 
+    // Entries that will actually be saved (ignores the empty waiting tab).
+    const totalEntries = entries.filter(
+        (entry) => !isPristineEntry(entry)
+    ).length;
 
     // ======================================================
     // RENDER
@@ -1423,181 +1351,8 @@ export default function ProductionBulkAddDialog({
 
                 <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-4 pe-3">
                     <DialogBody className="w-full min-w-0 max-w-full space-y-5">
-                        {/* COMMON PRODUCTION DETAILS */}
-                        <div className="rounded-md border bg-muted/20 p-4">
-                            <div className="mb-4 flex items-start justify-between gap-3">
-                                <div>
-                                    <h3 className="text-sm font-semibold">
-                                        Common Production Details
-                                    </h3>
 
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                        Production date and shift will apply to all entries below.
-                                    </p>
-                                </div>
-
-                                <div className="ml-auto shrink-0 rounded-md border bg-muted/50 px-3 py-1.5 text-sm">
-                                    {entries.length === 1 ? "No of entry" : "No of entries"}{" "}
-                                    <span className="font-semibold">({entries.length})</span>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-
-                                {/* PRODUCTION DATE */}
-                                <div className="min-w-0 space-y-1.5">
-                                    <label className="block text-xs font-medium">
-                                        Production Date
-                                        <span className="text-destructive"> *</span>
-                                    </label>
-
-                                    <Popover>
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="h-9 w-full justify-between px-2.5 text-xs font-normal"
-                                            >
-                                                <span className="truncate">
-                                                    {productionDate
-                                                        ? format(
-                                                            new Date(`${productionDate.slice(0, 10)}T00:00:00`),
-                                                            "dd MMM yyyy"
-                                                        )
-                                                        : "Pick a date"}
-                                                </span>
-
-                                                <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                                            </Button>
-                                        </PopoverTrigger>
-
-                                        <PopoverContent className="w-auto p-0" align="start">
-                                            <Calendar
-                                                mode="single"
-                                                selected={
-                                                    productionDate
-                                                        ? new Date(`${productionDate.slice(0, 10)}T00:00:00`)
-                                                        : undefined
-                                                }
-                                                onSelect={(date) => {
-                                                    updateActiveTab(
-                                                        "productionDate",
-                                                        date
-                                                            ? `${format(date, "yyyy-MM-dd")}T${productionDate?.slice(11, 16) || format(new Date(), "HH:mm")}`
-                                                            : ""
-                                                    );
-                                                }}
-                                                initialFocus
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                    {addTabError === "productionDate" && (
-                                        <p className="mt-1 text-xs text-destructive">
-                                            Please select Production Date.
-                                        </p>
-                                    )}
-                                    {commonErrors[activeTabId]?.productionDate && (
-                                        <p className="text-xs text-destructive">
-                                            {commonErrors[activeTabId].productionDate}
-                                        </p>
-                                    )}
-                                </div>
-
-                                {/* SHIFT */}
-                                <div className="min-w-0 space-y-1.5">
-                                    <SearchableDropdown
-                                        label="Shift"
-                                        placeholder="Select shift"
-                                        searchPlaceholder="Search shift..."
-                                        value={shiftId}
-                                        options={shifts}
-                                        getOptionId={(option) => option.id}
-                                        getOptionLabel={getShiftLabel}
-                                        onChange={(value) => {
-                                            updateActiveTab("shiftId", value);
-                                        }}
-                                        loading={loadingDropdowns}
-                                        error={commonErrors[activeTabId]?.shiftId}
-                                    />
-                                    {addTabError === "shiftId" && (
-                                        <p className="mt-1 text-xs text-destructive">
-                                            {tabs.some(
-                                                (tab) =>
-                                                    tab.tabId !== activeTabId &&
-                                                    tab.productionDate?.slice(0, 10) ===
-                                                    activeTab?.productionDate?.slice(0, 10) &&
-                                                    String(tab.shiftId) === String(activeTab?.shiftId)
-                                            )
-                                                ? "This shift is already added for the selected date. Please select another shift."
-                                                : "Please select Shift."}
-                                        </p>
-                                    )}
-                                </div>
-
-                                {/* ADD TAB - SAME POSITION */}
-                                <div className="min-w-0 space-y-1.5 flex flex-col items-start justify-end gap-1.5">
-                                    {/* <div className=""> */}
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-9"
-                                        onClick={addProductionTab}
-                                        disabled={saving}
-                                    >
-                                        <Plus className="mr-1 size-4" />
-                                        Add Tab
-                                    </Button>
-                                    {/* </div> */}
-                                </div>
-                            </div>
-                        </div>
                         <div className="rounded-md border border-border bg-card shadow-xs">
-                            {/* SINGLE SECTION HEADER */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-accent/50 px-4 py-3">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    {tabs.map((tab, index) => (
-                                        <div key={tab.tabId} className="flex items-center gap-1">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant={
-                                                    activeTabId === tab.tabId
-                                                        ? "outline"
-                                                        : "default"
-                                                }
-                                                onClick={() => setActiveTabId(tab.tabId)}
-                                            >
-                                                {tab.productionDate
-                                                    ? format(
-                                                        new Date(`${tab.productionDate.slice(0, 10)}T00:00:00`),
-                                                        "dd MMM yyyy"
-                                                    )
-                                                    : "Select Date"}
-
-                                                <span className="ml-1 text-xs opacity-75">
-                                                    ({tab.entries.length})
-                                                </span>
-                                            </Button>
-
-                                            {tabs.length > 1 && (
-                                                <Button
-                                                    type="button"
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    className="size-7"
-                                                    onClick={() => removeProductionTab(tab.tabId)}
-                                                    disabled={saving}
-                                                    title="Remove tab"
-                                                >
-                                                    <Trash2 className="size-3.5" />
-                                                </Button>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-
-                            </div>
                             {entries.map((entry, index) => {
                                 const rowErrors =
                                     errors[entry.rowId] || {};
@@ -1648,6 +1403,82 @@ export default function ProductionBulkAddDialog({
                                             <div className="min-w-0 flex-1">
                                                 <ScrollArea className="w-full min-w-0">
                                                     <div className="flex w-max min-w-max items-start gap-3">
+                                                        {/* PRODUCTION DATE */}
+                                                        <div className="w-[170px] shrink-0 space-y-1.5">
+                                                            <label className="block text-xs font-medium">
+                                                                Production Date
+                                                                <span className="text-destructive">*</span>
+                                                            </label>
+
+                                                            <Popover>
+                                                                <PopoverTrigger asChild>
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="outline"
+                                                                        className={`h-9 w-full justify-between px-2.5 text-xs font-normal ${rowErrors.productionDate
+                                                                            ? "border-destructive"
+                                                                            : ""
+                                                                            }`}
+                                                                    >
+                                                                        <span className="truncate">
+                                                                            {entry.productionDate
+                                                                                ? format(
+                                                                                    new Date(`${entry.productionDate.slice(0, 10)}T00:00:00`),
+                                                                                    "dd MMM yyyy"
+                                                                                )
+                                                                                : "Pick a date"}
+                                                                        </span>
+
+                                                                        <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                                                                    </Button>
+                                                                </PopoverTrigger>
+
+                                                                <PopoverContent className="w-auto p-0" align="start">
+                                                                    <Calendar
+                                                                        mode="single"
+                                                                        selected={
+                                                                            entry.productionDate
+                                                                                ? new Date(`${entry.productionDate.slice(0, 10)}T00:00:00`)
+                                                                                : undefined
+                                                                        }
+                                                                        onSelect={(date) =>
+                                                                            updateEntry(
+                                                                                entry.rowId,
+                                                                                "productionDate",
+                                                                                date ? format(date, "yyyy-MM-dd") : ""
+                                                                            )
+                                                                        }
+                                                                        initialFocus
+                                                                    />
+                                                                </PopoverContent>
+                                                            </Popover>
+
+                                                            {rowErrors.productionDate && (
+                                                                <p className="text-xs text-destructive">
+                                                                    {rowErrors.productionDate}
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        {/* SHIFT */}
+                                                        <div className="w-[190px] shrink-0">
+                                                            <SearchableDropdown
+                                                                label="Shift"
+                                                                placeholder="Select shift"
+                                                                searchPlaceholder="Search shift..."
+                                                                value={entry.shiftId}
+                                                                options={shifts}
+                                                                getOptionId={(option) => option.id}
+                                                                getOptionLabel={getShiftLabel}
+                                                                onChange={(value) => updateEntry(entry.rowId, "shiftId", value)}
+                                                                loading={loadingDropdowns}
+                                                                error={null}
+                                                                invalid={
+                                                                    !!rowErrors.shiftId ||
+                                                                    !!rowErrors.duplicateDateShift
+                                                                }
+                                                            />
+                                                        </div>
 
                                                         {/* ITEM */}
                                                         <div className="w-[200px] shrink-0">
@@ -1659,12 +1490,14 @@ export default function ProductionBulkAddDialog({
                                                                 options={items}
                                                                 getOptionId={getItemId}
                                                                 getOptionLabel={getItemName}
-                                                                onChange={(value) =>
-                                                                    handleItemChange(entry.rowId, value)
-                                                                }
+                                                                onChange={(value) => handleItemChange(entry.rowId, value)}
                                                                 loading={loadingDropdowns}
                                                                 disabled={items.length === 0}
-                                                                error={rowErrors.itemId}
+                                                                error={null}
+                                                                invalid={
+                                                                    !!rowErrors.itemId ||
+                                                                    !!rowErrors.duplicateDateItem
+                                                                }
                                                             />
                                                         </div>
 
@@ -1684,7 +1517,8 @@ export default function ProductionBulkAddDialog({
                                                                     handleMachineChange(entry.rowId, value)
                                                                 }
                                                                 loading={loadingDropdowns}
-                                                                error={rowErrors.machineId}
+                                                                error={null}
+                                                                invalid={!!rowErrors.machineId}
                                                             />
                                                         </div>
 
@@ -1759,7 +1593,11 @@ export default function ProductionBulkAddDialog({
                                                                             event.target.value,
                                                                         )
                                                                     }
-                                                                    className={`h-9 text-xs ${unitLabel ? "pr-24" : ""}`}
+                                                                    className={`h-9 text-xs ${unitLabel ? "pr-24" : ""
+                                                                        } ${rowErrors.productionQuantity
+                                                                            ? "border-destructive"
+                                                                            : ""
+                                                                        }`}
                                                                 />
 
                                                                 {unitLabel && (
@@ -1868,10 +1706,7 @@ export default function ProductionBulkAddDialog({
                 {/* FOOTER */}
                 <DialogFooter className="gap-2 border-t pt-4">
                     <div className="text-sm text-muted-foreground">
-                        {tabs.reduce((total, tab) => total + tab.entries.length, 0) === 1
-                            ? "No of total entry "
-                            : "No of total entries "}
-                        ({tabs.reduce((total, tab) => total + tab.entries.length, 0)})
+                        No of total entries ({totalEntries})
                     </div>
 
                     <Button
