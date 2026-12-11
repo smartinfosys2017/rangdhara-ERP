@@ -9,9 +9,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { XCircle } from "lucide-react";
+import { Trash2 } from "lucide-react";
 
-const ProductionInactiveDialog = ({
+const DepartmentsDeleteDialog = ({
   open,
   onOpenChange,
   selectedCount = 0,
@@ -28,17 +28,19 @@ const ProductionInactiveDialog = ({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <XCircle className="size-5 text-red-600" />
-            Mark Production Inactive
+            <span className="flex size-9 items-center justify-center rounded-full bg-destructive/10">
+              <Trash2 className="size-5 text-destructive" />
+            </span>
+            Delete Departments
           </DialogTitle>
 
           <DialogDescription>
-            Are you sure you want to mark{" "}
+            Are you sure you want to delete{" "}
             <strong className="text-foreground">
-              {selectedCount} production record
+              {selectedCount} department
               {selectedCount !== 1 ? "s" : ""}
-            </strong>{" "}
-            as inactive?
+            </strong>
+            ? This action cannot be undone.
           </DialogDescription>
         </DialogHeader>
 
@@ -58,8 +60,8 @@ const ProductionInactiveDialog = ({
             disabled={loading || selectedCount === 0}
             onClick={onConfirm}
           >
-            <XCircle className="mr-2 size-4" />
-            {loading ? "Updating..." : "Mark Inactive"}
+            <Trash2 className="mr-2 size-4" />
+            {loading ? "Deleting..." : "Delete Selected"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -67,4 +69,4 @@ const ProductionInactiveDialog = ({
   );
 };
 
-export default ProductionInactiveDialog;
+export default DepartmentsDeleteDialog;

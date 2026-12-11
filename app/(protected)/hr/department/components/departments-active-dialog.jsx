@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { CheckCircle } from "lucide-react";
 
-const ProductionActiveDialog = ({
+const DepartmentsActiveDialog = ({
   open,
   onOpenChange,
   selectedCount = 0,
@@ -29,13 +29,13 @@ const ProductionActiveDialog = ({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckCircle className="size-5 text-green-600" />
-            Mark Production Active
+            Mark Departments Active
           </DialogTitle>
 
           <DialogDescription>
             Are you sure you want to mark{" "}
             <strong className="text-foreground">
-              {selectedCount} production record
+              {selectedCount} department
               {selectedCount !== 1 ? "s" : ""}
             </strong>{" "}
             as active?
@@ -66,4 +66,4 @@ const ProductionActiveDialog = ({
   );
 };
 
-export default ProductionActiveDialog;
+export default DepartmentsActiveDialog;
