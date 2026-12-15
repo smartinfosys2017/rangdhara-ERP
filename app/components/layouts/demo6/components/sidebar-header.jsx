@@ -11,15 +11,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger } from
-'@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
-
+  DropdownMenuTrigger
+} from
+  '@/components/ui/dropdown-menu';
+import { useSettings } from '@/providers/settings-provider';
 export function SidebarHeader() {
   const pathname = usePathname();
   const [selectedMenuItem, setSelectedMenuItem] = useState(MENU_ROOT[1]);
+  const { getOption, settingsLoading } = useSettings();
 
-  const handleInputChange = () => {};
+  const companyName = getOption('company.company_name') || 'Rangdhara Fabrics';
 
   useEffect(() => {
     MENU_ROOT.forEach((item) => {
@@ -47,15 +48,15 @@ export function SidebarHeader() {
 
         <DropdownMenu>
           <DropdownMenuTrigger className="cursor-pointer text-mono font-medium flex items-center justify-between gap-2 w-[250px]">
-          Rangdhara Fabrics
+            {companyName}
             <ChevronDown className="size-3.5! text-muted-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent sideOffset={10} side="bottom" align="start">
             {MENU_ROOT.map((item, index) =>
-            <DropdownMenuItem
-              key={index}
-              asChild
-              className={cn(item === selectedMenuItem && 'bg-accent')}>
+              <DropdownMenuItem
+                key={index}
+                asChild
+                className={cn(item === selectedMenuItem && 'bg-accent')}>
 
                 <Link href={item.path || ''}>
                   {item.icon && <item.icon />}
@@ -65,21 +66,6 @@ export function SidebarHeader() {
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-
-      <div className="pt-2.5 px-3.5 mb-1">
-        <div className="relative">
-          <Search className="text-muted-foreground absolute top-1/2 start-3.5 -translate-y-1/2 size-4" />
-          <Input
-            placeholder="Search"
-            onChange={handleInputChange}
-            className="px-9 min-w-0"
-            value="" />
-
-          <span className="text-xs text-muted-foreground absolute end-3.5 top-1/2 -translate-y-1/2">
-            cmd + /
-          </span>
-        </div>
       </div>
     </div>);
 

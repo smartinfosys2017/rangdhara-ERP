@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   RiCheckboxCircleFill,
   RiErrorWarningFill,
+  RiRefreshLine,
 } from "@remixicon/react";
 
 import {
@@ -111,7 +112,7 @@ export default function ProductionItemAddDialog({
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
   const [customFields, setCustomFields] = useState({});
   const [errors, setErrors] = useState({});
-
+  const [refreshing, setRefreshing] = useState({});
   const [form, setForm] = useState(createInitialForm);
   // ====================================================
   // TOAST HELPERS
@@ -151,7 +152,45 @@ export default function ProductionItemAddDialog({
       { position: "top-center" },
     );
   }, []);
+  const refreshDropdown = useCallback(async (key, loadFunction) => {
+    try {
+      setRefreshing((prev) => ({
+        ...prev,
+        [key]: true,
+      }));
 
+      await loadFunction();
+
+      showSuccessToast("Dropdown refreshed successfully.");
+    } catch (error) {
+      console.error(`REFRESH ${key} ERROR:`, error);
+      showErrorToast(error?.message || "Failed to refresh dropdown.");
+    } finally {
+      setRefreshing((prev) => ({
+        ...prev,
+        [key]: false,
+      }));
+    }
+  }, [showErrorToast]);
+
+  const RefreshButton = ({ dropdownKey, loadFunction }) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 shrink-0"
+      disabled={loading || refreshing.all || refreshing[dropdownKey]}
+      onClick={() => refreshDropdown(dropdownKey, loadFunction)}
+      title="Refresh options"
+    >
+      <RiRefreshLine
+        className={`size-4 ${refreshing[dropdownKey] || refreshing.all
+          ? "animate-spin"
+          : ""
+          }`}
+      />
+    </Button>
+  );
   // ====================================================
   // BRAND LABEL
   // ====================================================
@@ -460,6 +499,44 @@ export default function ProductionItemAddDialog({
     }
   };
 
+  const refreshAllDropdowns = async () => {
+    const dropdowns = [
+      ["itemGroups", loadItemGroups],
+      ["brands", loadBrandOptions],
+      ["units", loadUnits],
+      ["taxes", loadTaxes],
+      ["locations", loadLocations],
+      ["machines", loadMachines],
+      ["itemCondition", loadItemCondition],
+    ];
+
+    try {
+      setRefreshing((prev) => ({
+        ...prev,
+        all: true,
+        ...Object.fromEntries(
+          dropdowns.map(([key]) => [key, true])
+        ),
+      }));
+
+      await Promise.all(
+        dropdowns.map(([, loadFunction]) => loadFunction())
+      );
+
+      showSuccessToast("All dropdowns refreshed successfully.");
+    } catch (error) {
+      console.error("REFRESH ALL DROPDOWNS ERROR:", error);
+      showErrorToast("Failed to refresh dropdowns.");
+    } finally {
+      setRefreshing((prev) => ({
+        ...prev,
+        all: false,
+        ...Object.fromEntries(
+          dropdowns.map(([key]) => [key, false])
+        ),
+      }));
+    }
+  };
   // ====================================================
   // UPDATE FIELD
   // ====================================================
@@ -783,7 +860,23 @@ export default function ProductionItemAddDialog({
       <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[700px] max-h-[90vh] flex-col gap-0  overflow-y-auto  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
         <DialogHeader>
-          <DialogTitle>Add Item</DialogTitle>
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle>Add Item
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0"
+                disabled={loading || refreshing.all}
+                onClick={refreshAllDropdowns}
+                title="Refresh all dropdowns"
+              >
+                <RiRefreshLine
+                  className={`size-4 ${refreshing.all ? "animate-spin" : ""}`}
+                />
+              </Button>
+            </DialogTitle>
+          </div>
 
           <DialogDescription>
             Create new Production item.
@@ -799,7 +892,10 @@ export default function ProductionItemAddDialog({
                 Item Group{" "}
                 <span className="text-destructive">*</span>
               </Label>
-
+              <RefreshButton
+                dropdownKey="itemGroups"
+                loadFunction={loadItemGroups}
+              />
               <SelectSearch
                 options={itemGroups.map((item) => ({
                   value: String(item.id),
@@ -919,7 +1015,10 @@ export default function ProductionItemAddDialog({
                 Unit (Abbreviation){" "}
                 <span className="text-destructive">*</span>
               </Label>
-
+              <RefreshButton
+                dropdownKey="units"
+                loadFunction={loadUnits}
+              />
               <SelectSearch
                 options={units.map((unit) => ({
                   value: String(unit.id),
@@ -975,7 +1074,10 @@ export default function ProductionItemAddDialog({
                   <span className="text-destructive"> *</span>
                 )}
               </Label>
-
+              <RefreshButton
+                dropdownKey="locations"
+                loadFunction={loadLocations}
+              />
               <SelectSearch
                 options={[
                   { value: "none", label: "No Location" },
@@ -1019,13 +1121,16 @@ export default function ProductionItemAddDialog({
                   <span className="text-destructive"> *</span>
                 )}
               </Label>
-
+              <RefreshButton
+                dropdownKey="machines"
+                loadFunction={loadMachines}
+              />
               <SelectSearch
                 options={[
                   { value: "none", label: "No Machine" },
                   ...machines.map((machine) => ({
                     value: String(machine.id),
-                    label: `${machine.machineName} (${machine.machineCode})`,
+                    label: `${machine.machineName} - ${machine.machineNumber}`,
                   })),
                 ]}
                 value={form.Machineid || "none"}
@@ -1061,7 +1166,10 @@ export default function ProductionItemAddDialog({
                 Item Condition{" "}
                 <span className="text-destructive">*</span>
               </Label>
-
+              <RefreshButton
+                dropdownKey="itemCondition"
+                loadFunction={loadItemCondition}
+              />
               <SelectSearch
                 options={itemCondition.map((item) => ({
                   value: String(item.id),
@@ -1088,9 +1196,12 @@ export default function ProductionItemAddDialog({
 
             {/* BRAND / MANUFACTURER */}
 
-            <div className="space-y-2">
+            <div className="">
               <Label>Brand / Manufacturer</Label>
-
+              <RefreshButton
+                dropdownKey="brands"
+                loadFunction={loadBrandOptions}
+              />
               <MultiSelect
                 options={brandOptions}
                 value={form.BrandManufacturerids}
@@ -1187,7 +1298,10 @@ export default function ProductionItemAddDialog({
 
             <div>
               <Label>Tax 1</Label>
-
+              <RefreshButton
+                dropdownKey="taxes"
+                loadFunction={loadTaxes}
+              />
               <SelectSearch
                 options={taxes
                   .filter(
@@ -1196,7 +1310,7 @@ export default function ProductionItemAddDialog({
                   )
                   .map((tax) => ({
                     value: String(tax.id),
-                    label: `${tax.name || tax.taxName} (${tax.taxrate} %)`,
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
                   }))}
                 value={String(form.Tax1 || "")}
                 onValueChange={(value) => updateField("Tax1", value)}
@@ -1210,7 +1324,10 @@ export default function ProductionItemAddDialog({
 
             <div>
               <Label>Tax 2</Label>
-
+              <RefreshButton
+                dropdownKey="taxes"
+                loadFunction={loadTaxes}
+              />
               <SelectSearch
                 options={taxes
                   .filter(
@@ -1219,7 +1336,7 @@ export default function ProductionItemAddDialog({
                   )
                   .map((tax) => ({
                     value: String(tax.id),
-                    label: `${tax.name || tax.taxName} (${tax.taxrate} %)`,
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
                   }))}
                 value={String(form.Tax2 || "")}
                 onValueChange={(value) => updateField("Tax2", value)}

@@ -153,7 +153,24 @@ const formatFieldLabel = (key) =>
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\b\w/g, (char) => char.toUpperCase());
+const formatUnitValue = (item) => {
+  const unitName =
+    item?.UnitName ||
+    item?.unitName ||
+    "";
 
+  const abbreviation =
+    item?.UnitAbbreviation ||
+    item?.UnitAbbr ||
+    item?.abbreviation ||
+    "";
+
+  if (unitName && abbreviation) {
+    return `${unitName} (${abbreviation})`;
+  }
+
+  return unitName || abbreviation || item?.Unitid || "-";
+};
 const formatGenericValue = (value) => {
   if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -329,14 +346,189 @@ const MODULE_CONFIG_MAP = {
   "issue receipt": {
     label: "Issue / Receipt",
     endpoint: "/api/inventory/issue-receipt",
-    defaultColumns: [],
-    columnMap: {},
+
+    defaultColumns: ["id", "ItemGroupName", "ItemMasterName", "ItemBrandName", "ItemTypeName", "TransactionTypeName", "IssueDate", "Qty", "PreviousBalance", "Price", "Particuler", "Balance", "IssueByName", "RecivedByName", "GetPassNo", "DateOfRecive", "ReciptChallanNo", "ReceiptDate", "RequisitionSupplyNo", "RequisitionSupplyDate", "PurchaseNo", "PurchaseDate", "DestinationType", "DestinationName", "FromType", "FromName", "ToType", "ToName", "UnitName", "Comment", "createdAt", "CreatedByName", "updatedAt", "UpdatedByName",],
+    columnMap: {
+      id: { label: "ID", format: (item) => item.id || "-", },
+      ItemGroupid: { label: "Item Group", format: (item) => item.ItemGroupName || "-", },
+      ItemGroupName: { label: "Item Group", format: (item) => item.ItemGroupName || item.ItemGroupid || "-", },
+      ItemMasterid: { label: "Item", format: (item) => item.ItemMasterName || "-", },
+      ItemMasterName: { label: "Item", format: (item) => item.ItemMasterName || item.ItemMasterid || "-", },
+      ItemBrandid: { label: "Brand / Manufacturer", format: (item) => item.ItemBrandName || "-", },
+      ItemBrandName: { label: "Brand / Manufacturer", format: (item) => item.ItemBrandName || item.ItemBrandid || "-", },
+      ItemTypeid: { label: "Item Type", format: (item) => item.ItemTypeName || "-", },
+      ItemTypeName: { label: "Item Type", format: (item) => item.ItemTypeName || item.ItemTypeid || "-", },
+      TransactionTypeid: { label: "Transaction Type", format: (item) => item.TransactionTypeName || "-", },
+      TransactionTypeName: { label: "Transaction Type", format: (item) => item.TransactionTypeName || item.TransactionTypeid || "-", },
+      IssueDate: { label: "Issue Date", format: (item) => formatDate(item.IssueDate), },
+      Qty: { label: "Quantity", format: (item) => item.Qty ?? "-", },
+      PreviousBalance: { label: "Previous Balance", format: (item) => item.PreviousBalance ?? "-", },
+      Price: { label: "Price", format: (item) => item.Price ?? "-", },
+      Particuler: { label: "Particulars", format: (item) => item.Particuler || "-", },
+      Balance: { label: "Balance", format: (item) => item.Balance ?? "-", },
+      Issue_by: { label: "Issue By", format: (item) => item.IssueByName || "-", },
+      IssueByName: { label: "Issue By", format: (item) => item.IssueByName || item.Issue_by || "-", },
+      RecivedBy: { label: "Received By", format: (item) => item.ReceivedByName || item.RecivedByName || "-", },
+      RecivedByName: { label: "Received By", format: (item) => item.ReceivedByName || item.RecivedByName || item.RecivedBy || "-", },
+      GetPassNo: { label: "Get Pass No", format: (item) => item.GetPassNo || "-", },
+      DateOfRecive: { label: "Date Of Receive", format: (item) => formatDate(item.DateOfRecive), },
+      ReciptChallanNo: { label: "Receipt Challan No", format: (item) => item.ReciptChallanNo || "-", },
+      ReceiptDate: { label: "Receipt Date", format: (item) => formatDate(item.ReceiptDate), },
+      RequisitionSupplyNo: { label: "Requisition / Supply No", format: (item) => item.RequisitionSupplyNo || "-", },
+      RequisitionSupplyDate: { label: "Requisition / Supply Date", format: (item) => formatDate(item.RequisitionSupplyDate), },
+      PurchaseNo: { label: "Purchase No", format: (item) => item.PurchaseNo || "-", },
+      PurchaseDate: { label: "Purchase Date", format: (item) => formatDate(item.PurchaseDate), },
+      DestinationType: { label: "Destination Type", format: (item) => item.DestinationType || "-", },
+      DestinationId: { label: "Destination", format: (item) => item.DestinationName || "-", },
+      DestinationName: { label: "Destination", format: (item) => item.DestinationName || item.DestinationId || "-", },
+      FromType: { label: "From Type", format: (item) => item.FromType || "-", },
+      FromId: { label: "From", format: (item) => item.FromName || "-", },
+      FromName: { label: "From", format: (item) => item.FromName || item.FromId || "-", },
+      ToType: { label: "To Type", format: (item) => item.ToType || "-", },
+      ToId: { label: "To", format: (item) => item.ToName || "-", },
+      ToName: { label: "To", format: (item) => item.ToName || item.ToId || "-", },
+      Unitid: { label: "Unit", format: (item) => formatUnitValue(item), },
+      UnitName: { label: "Unit", format: (item) => formatUnitValue(item), },
+      Comment: { label: "Comment", format: (item) => item.Comment || "-", },
+      createdAt: { label: "Created Date", format: (item) => formatDate(item.createdAt), },
+      createby: { label: "Created By", format: (item) => item.CreatedByName || item.createbyName || item.createby || "-", },
+      createbyName: { label: "Created By", format: (item) => item.CreatedByName || item.createbyName || item.createby || "-", },
+      CreatedByName: { label: "Created By", format: (item) => item.CreatedByName || item.createbyName || item.createby || "-", },
+      updatedAt: { label: "Updated Date", format: (item) => formatDate(item.updatedAt), },
+      updateby: { label: "Updated By", format: (item) => item.UpdatedByName || item.updatebyName || item.updateby || "-", },
+      updatebyName: { label: "Updated By", format: (item) => item.UpdatedByName || item.updatebyName || item.updateby || "-", },
+      UpdatedByName: { label: "Updated By", format: (item) => item.UpdatedByName || item.updatebyName || item.updateby || "-", },
+    },
   },
-  "inventory register": {
-    label: "Inventory Register",
+  StockRegister: {
+    label: "Stock Register",
     endpoint: "/api/inventory/invnetory-register",
-    defaultColumns: [],
-    columnMap: {},
+
+    defaultColumns: [
+      "id",
+      "GroupName",
+      "ItemName",
+      "UnitMeasure",
+      "Balance",
+      "RestockLevel",
+      "LocationQty",
+      "MachineQty",
+      "VendorQty",
+      "AddedDate",
+      "AddedBy",
+      "LastUpdateDate",
+      "LastUpdatedBy",
+    ],
+
+    columnMap: {
+      id: {
+        label: "ID",
+        format: (item) => item.id || "-",
+      },
+      GroupName: {
+        label: "Group Name",
+        format: (item) => item.GroupName || "-",
+      },
+      ItemName: {
+        label: "Item Name",
+        format: (item) => item.ItemName || "-",
+      },
+      UnitMeasure: {
+        label: "Unit Measure",
+        format: (item) => item.UnitMeasure || "-",
+      },
+      Balance: {
+        label: "Balance",
+        format: (item) => item.Balance ?? 0,
+      },
+      RestockLevel: {
+        label: "Restock Level",
+        format: (item) => item.RestockLevel ?? 0,
+      },
+      LocationQty: {
+        label: "Location Quantity",
+        format: (item) => item.LocationQty ?? 0,
+      },
+      MachineQty: {
+        label: "Machine Quantity",
+        format: (item) => item.MachineQty ?? 0,
+      },
+      VendorQty: {
+        label: "Vendor Quantity",
+        format: (item) => item.VendorQty ?? 0,
+      },
+      AddedDate: {
+        label: "Created Date",
+        format: (item) => formatDate(item.AddedDate),
+      },
+      AddedBy: {
+        label: "Created By",
+        format: (item) => item.AddedBy || "-",
+      },
+      LastUpdateDate: {
+        label: "Updated Date",
+        format: (item) => formatDate(item.LastUpdateDate),
+      },
+      LastUpdatedBy: {
+        label: "Updated By",
+        format: (item) => item.LastUpdatedBy || "-",
+      },
+      manageQtyByLocation: {
+        label: "Manage Quantity By Location",
+        format: (item) =>
+          Array.isArray(item.manageQtyByLocation)
+            ? JSON.stringify(item.manageQtyByLocation)
+            : "-",
+      },
+      brandWiseQty: {
+        label: "Brand Wise Quantity",
+        format: (item) =>
+          Array.isArray(item.brandWiseQty)
+            ? JSON.stringify(item.brandWiseQty)
+            : "-",
+      },
+      latestIssueReceipt: {
+        label: "Latest Issue / Receipt",
+        format: (item) =>
+          item.latestIssueReceipt
+            ? JSON.stringify(item.latestIssueReceipt)
+            : "-",
+      },
+    },
+
+    filters: [
+      { id: "search", label: "Search", type: "text" },
+      { id: "groupId", label: "Item Group", type: "multi-select" },
+      { id: "itemId", label: "Item", type: "multi-select" },
+      { id: "unitId", label: "Unit", type: "multi-select" },
+      { id: "status", label: "Status", type: "select" },
+      { id: "createdBy", label: "Created By", type: "select" },
+      { id: "createdFrom", label: "Created From", type: "date" },
+      { id: "createdTo", label: "Created To", type: "date" },
+      { id: "updatedBy", label: "Updated By", type: "select" },
+      { id: "updatedFrom", label: "Updated From", type: "date" },
+      { id: "updatedTo", label: "Updated To", type: "date" },
+      {
+        id: "balanceMin",
+        label: "Minimum Balance",
+        type: "number",
+      },
+      {
+        id: "balanceMax",
+        label: "Maximum Balance",
+        type: "number",
+      },
+      {
+        id: "restockLevelMin",
+        label: "Minimum Restock Level",
+        type: "number",
+      },
+      {
+        id: "restockLevelMax",
+        label: "Maximum Restock Level",
+        type: "number",
+      },
+    ],
   },
   "inventory change log": {
     label: "Inventory Change Log",
@@ -346,9 +538,20 @@ const MODULE_CONFIG_MAP = {
   },
 };
 
+const normalizeModuleName = (moduleName) =>
+  String(moduleName || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
 const getModuleConfig = (moduleName) => {
-  const key = String(moduleName || "").trim().toLowerCase();
-  return MODULE_CONFIG_MAP[key] || null;
+  const normalizedName = normalizeModuleName(moduleName);
+
+  const matchedEntry = Object.entries(MODULE_CONFIG_MAP).find(
+    ([key]) => normalizeModuleName(key) === normalizedName,
+  );
+
+  return matchedEntry?.[1] || null;
 };
 
 const extractFilterBadges = (filterOptions, userLabels = {}) => {
@@ -383,19 +586,19 @@ const extractFilterBadges = (filterOptions, userLabels = {}) => {
 
   if (filterOptions.applicableFromDate || filterOptions.applicableFromDateTo) {
     badges.push(
-      `Applicable From: ${filterOptions.applicableFromDate || "..."} → ${filterOptions.applicableFromDateTo || "..."}`,
+      `Applicable From: ${filterOptions.applicableFromDate || "..."} - ${filterOptions.applicableFromDateTo || "..."}`,
     );
   }
 
   if (filterOptions.applicableToDate || filterOptions.applicableToDateTo) {
     badges.push(
-      `Applicable To: ${filterOptions.applicableToDate || "..."} → ${filterOptions.applicableToDateTo || "..."}`,
+      `Applicable To: ${filterOptions.applicableToDate || "..."} - ${filterOptions.applicableToDateTo || "..."}`,
     );
   }
 
   if (filterOptions.createdFrom || filterOptions.createdTo) {
     badges.push(
-      `Created: ${filterOptions.createdFrom || "..."} → ${filterOptions.createdTo || "..."}`,
+      `Created: ${filterOptions.createdFrom || "..."} - ${filterOptions.createdTo || "..."}`,
     );
   }
 
@@ -407,7 +610,7 @@ const extractFilterBadges = (filterOptions, userLabels = {}) => {
 
   if (filterOptions.updatedFrom || filterOptions.updatedTo) {
     badges.push(
-      `Updated: ${filterOptions.updatedFrom || "..."} → ${filterOptions.updatedTo || "..."}`,
+      `Updated: ${filterOptions.updatedFrom || "..."} - ${filterOptions.updatedTo || "..."}`,
     );
   }
 
@@ -416,7 +619,83 @@ const extractFilterBadges = (filterOptions, userLabels = {}) => {
       `Updated By: ${userLabels[filterOptions.updatedBy] || filterOptions.updatedBy}`,
     );
   }
+  // Issue Receipt filters
+  if (
+    normalizeModuleName(filterOptions.moduleName) === "issuereceipt" ||
+    filterOptions.quantityMin !== undefined ||
+    filterOptions.quantityMax !== undefined
+  ) {
+    const quantityMin = filterOptions.quantityMin;
+    const quantityMax = filterOptions.quantityMax;
 
+    if (
+      (quantityMin !== "" && quantityMin != null) ||
+      (quantityMax !== "" && quantityMax != null)
+    ) {
+      badges.push(
+        `Quantity: ${quantityMin || "Any"} - ${quantityMax || "Any"}`
+      );
+    }
+
+    const priceMin = filterOptions.priceMin;
+    const priceMax = filterOptions.priceMax;
+
+    if (
+      (priceMin !== "" && priceMin != null) ||
+      (priceMax !== "" && priceMax != null)
+    ) {
+      badges.push(
+        `Price: ${priceMin || "Any"} - ${priceMax || "Any"}`
+      );
+    }
+
+    const issueReceiptFilters = [
+      ["issueById", "Issue By"],
+      ["receivedById", "Received By"],
+      ["transactionTypeId", "Transaction Type"],
+      ["groupId", "Item Group"],
+      ["itemTypeId", "Item Type"],
+      ["itemId", "Item"],
+    ];
+
+    issueReceiptFilters.forEach(([key, label]) => {
+      const values = filterOptions[key];
+
+      if (Array.isArray(values) && values.length) {
+        badges.push(`${label}: ${values.length} selected`);
+      }
+    });
+
+    if (filterOptions.issueFrom || filterOptions.issueTo) {
+      badges.push(
+        `Issue Date: ${filterOptions.issueFrom || "..."} - ${filterOptions.issueTo || "..."}`
+      );
+    }
+  }
+  // Stock Register filters
+  const balanceMin = filterOptions.balanceMin;
+  const balanceMax = filterOptions.balanceMax;
+
+  if (
+    (balanceMin !== "" && balanceMin != null) ||
+    (balanceMax !== "" && balanceMax != null)
+  ) {
+    badges.push(
+      `Balance: ${balanceMin ?? "Any"} - ${balanceMax ?? "Any"}`
+    );
+  }
+
+  const restockLevelMin = filterOptions.restockLevelMin;
+  const restockLevelMax = filterOptions.restockLevelMax;
+
+  if (
+    (restockLevelMin !== "" && restockLevelMin != null) ||
+    (restockLevelMax !== "" && restockLevelMax != null)
+  ) {
+    badges.push(
+      `Restock Level: ${restockLevelMin ?? "Any"} - ${restockLevelMax ?? "Any"}`
+    );
+  }
   return badges;
 };
 
@@ -522,6 +801,8 @@ const ReportsList = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [reportToDelete, setReportToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // Right-click row context menu
+  const [contextMenu, setContextMenu] = useState(null); // { x, y, item }
 
   // ===================================================
   // FETCH SAVED REPORT TEMPLATES
@@ -720,7 +1001,42 @@ const ReportsList = () => {
         params.append("groupIds", String(id));
       });
     }
+    // Issue Receipt filters
+    if (normalizeModuleName(report.moduleName) === "issuereceipt") {
+      params.set("quantityMin", String(filters.quantityMin ?? ""));
+      params.set("quantityMax", String(filters.quantityMax ?? ""));
 
+      params.set("priceMin", String(filters.priceMin ?? ""));
+      params.set("priceMax", String(filters.priceMax ?? ""));
+
+      params.set("issueFrom", String(filters.issueFrom ?? ""));
+      params.set("issueTo", String(filters.issueTo ?? ""));
+
+      const multiSelectFilters = [
+        "issueById",
+        "receivedById",
+        "transactionTypeId",
+        "groupId",
+        "itemTypeId",
+        "itemId",
+      ];
+
+      multiSelectFilters.forEach((key) => {
+        const values = Array.isArray(filters[key]) ? filters[key] : [];
+
+        values.forEach((value) => {
+          params.append(key, String(value));
+        });
+      });
+    }
+    // Stock Register filters 
+    if (normalizeModuleName(report.moduleName) === "stockregister") {
+      params.set("balanceMin", String(filters.balanceMin ?? ""));
+      params.set("balanceMax", String(filters.balanceMax ?? ""));
+
+      params.set("restockLevelMin", String(filters.restockLevelMin ?? ""));
+      params.set("restockLevelMax", String(filters.restockLevelMax ?? ""));
+    }
     const response = await apiFetch(
       `${moduleConfig.endpoint}?${params.toString()}`,
     );
@@ -1155,7 +1471,84 @@ const ReportsList = () => {
   // ===================================================
   // TABLE COLUMNS
   // ===================================================
+  // Shared menu items: used by both the "..." button menu and the right-click menu
+  const renderRowActionItems = useCallback(
+    (item) => (
+      <>
+        <DropdownMenuItem
+          onClick={() => void handleOpenPreview(item)}
+        >
+          <Eye className="size-4" />
+          <span>Preview Data</span>
+        </DropdownMenuItem>
 
+        <DropdownMenuItem
+          onClick={() => void handleExportExcel(item)}
+        >
+          <FileSpreadsheet className="size-4" />
+          <span>Download Excel (.xlsx)</span>
+        </DropdownMenuItem>
+
+        <DropdownMenuItem onClick={() => void handleExportPdf(item)}>
+          <FileText className="size-4" />
+          <span>Get PDF</span>
+        </DropdownMenuItem>
+
+        {item.isOwner && (
+          <>
+            {/* <DropdownMenuSeparator />
+
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void handleToggleTemplateFlag(item, "isDefault")
+                        }
+                      >
+                        <Star className="size-4" />
+                        <span>
+                          {item.isDefault
+                            ? "Remove Default"
+                            : "Set as Default"}
+                        </span>
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        onClick={() =>
+                          void handleToggleTemplateFlag(item, "isPublic")
+                        }
+                      >
+                        {item.isPublic ? (
+                          <Lock className="size-4" />
+                        ) : (
+                          <Globe className="size-4" />
+                        )}
+                        <span>
+                          {item.isPublic ? "Make Personal" : "Make Public"}
+                        </span>
+                      </DropdownMenuItem> */}
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => {
+                setReportToDelete(item);
+                setDeleteDialogOpen(true);
+              }}
+            >
+              <Trash2 className="size-4" />
+              <span>Delete</span>
+            </DropdownMenuItem>
+          </>
+        )}
+      </>
+    ),
+    [
+      handleExportExcel,
+      handleExportPdf,
+      handleOpenPreview,
+      handleToggleTemplateFlag,
+    ],
+  );
   const columns = useMemo(
     () => [
       {
@@ -1419,71 +1812,7 @@ const ReportsList = () => {
                 </DropdownMenuTrigger>
 
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={() => void handleOpenPreview(item)}
-                  >
-                    <Eye className="size-4" />
-                    <span>Preview Data</span>
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem
-                    onClick={() => void handleExportExcel(item)}
-                  >
-                    <FileSpreadsheet className="size-4" />
-                    <span>Download Excel (.xlsx)</span>
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem onClick={() => void handleExportPdf(item)}>
-                    <FileText className="size-4" />
-                    <span>Get PDF</span>
-                  </DropdownMenuItem>
-
-                  {item.isOwner && (
-                    <>
-                      {/* <DropdownMenuSeparator />
-
-                      <DropdownMenuItem
-                        onClick={() =>
-                          void handleToggleTemplateFlag(item, "isDefault")
-                        }
-                      >
-                        <Star className="size-4" />
-                        <span>
-                          {item.isDefault
-                            ? "Remove Default"
-                            : "Set as Default"}
-                        </span>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem
-                        onClick={() =>
-                          void handleToggleTemplateFlag(item, "isPublic")
-                        }
-                      >
-                        {item.isPublic ? (
-                          <Lock className="size-4" />
-                        ) : (
-                          <Globe className="size-4" />
-                        )}
-                        <span>
-                          {item.isPublic ? "Make Personal" : "Make Public"}
-                        </span>
-                      </DropdownMenuItem> */}
-
-                      <DropdownMenuSeparator />
-
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => {
-                          setReportToDelete(item);
-                          setDeleteDialogOpen(true);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                        <span>Delete</span>
-                      </DropdownMenuItem>
-                    </>
-                  )}
+                  {renderRowActionItems(item)}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -1493,10 +1822,7 @@ const ReportsList = () => {
     ],
     [
       exportingState,
-      handleExportExcel,
-      handleExportPdf,
-      handleOpenPreview,
-      handleToggleTemplateFlag,
+      renderRowActionItems,
       userLabels,
     ],
   );
@@ -1529,7 +1855,26 @@ const ReportsList = () => {
   // ===================================================
   // TOOLBAR
   // ===================================================
+  // Right-click on a body row -> open the same actions menu at the cursor
+  const hasRowActions = handleExportExcel || handleExportPdf || handleOpenPreview || handleToggleTemplateFlag;
 
+  const handleRowContextMenu = useCallback(
+    (event) => {
+      if (!hasRowActions) return;
+
+      // Only react to body rows. Header right-click keeps the browser default.
+      const tr = event.target.closest("tbody tr");
+      if (!tr) return;
+
+      const rowIndex = Array.from(tr.parentElement.children).indexOf(tr);
+      const item = paginatedReports[rowIndex];
+      if (!item) return;
+
+      event.preventDefault();
+      setContextMenu({ x: event.clientX, y: event.clientY, item });
+    },
+    [hasRowActions, paginatedReports],
+  );
   const renderToolbar = () => (
     <CardHeader className="flex-col flex-wrap items-stretch gap-3 py-5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -1665,7 +2010,7 @@ const ReportsList = () => {
           {renderToolbar()}
 
           <CardTable>
-            <ScrollArea className="w-full whitespace-nowrap rounded-md">
+            <ScrollArea className="w-full whitespace-nowrap rounded-md" onContextMenu={handleRowContextMenu}>
               <DataGridTable />
               <ScrollBar
                 orientation="horizontal"
@@ -1683,7 +2028,34 @@ const ReportsList = () => {
           </CardFooter>
         </Card>
       </DataGrid>
+      {/* Right-click row menu */}
+      {contextMenu && (
+        <DropdownMenu
+          open
+          modal={false}
+          onOpenChange={(open) => {
+            if (!open) setContextMenu(null);
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <span
+              aria-hidden
+              className="pointer-events-none fixed size-0"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+            />
+          </DropdownMenuTrigger>
 
+          <DropdownMenuContent
+            align="start"
+            side="bottom"
+            sideOffset={0}
+            className="min-w-44"
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            {renderRowActionItems(contextMenu.item)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {/* PREVIEW REPORT DATA DIALOG */}
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogContent className="w-[95vw] max-w-[1000px] max-h-[90vh] flex flex-col gap-0 overflow-hidden p-0">
