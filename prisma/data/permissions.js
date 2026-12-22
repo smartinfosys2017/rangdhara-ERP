@@ -394,6 +394,27 @@ const permissions = [
     { slug: 'production.edit', name: 'production edit', description: 'production edit' },
     { slug: 'production.delete', name: 'production delete', description: 'production delete' },
     { slug: 'production.list', name: 'production list', description: 'production list' },
+
+    // PayHead Type
+    { slug: 'payhead-type.list', name: 'PayHead Type List', description: 'Permission to list payhead types.' },
+    { slug: 'payhead-type.view', name: 'View PayHead Types', description: 'Permission to view payhead types.' },
+    { slug: 'payhead-type.manage', name: 'Manage PayHead Types', description: 'Permission to create and manage payhead types.' },
+    { slug: 'payhead-type.edit', name: 'Edit PayHead Type', description: 'Permission to edit payhead type details.' },
+    { slug: 'payhead-type.delete', name: 'Delete PayHead Type', description: 'Permission to delete payhead types.' },
+
+    // Attendance Entry Type
+    { slug: 'attendance-entry-type.list', name: 'Attendance Entry Type List', description: 'Permission to list attendance entry types.' },
+    { slug: 'attendance-entry-type.view', name: 'View Attendance Entry Types', description: 'Permission to view attendance entry types.' },
+    { slug: 'attendance-entry-type.manage', name: 'Manage Attendance Entry Types', description: 'Permission to create and manage attendance entry types.' },
+    { slug: 'attendance-entry-type.edit', name: 'Edit Attendance Entry Type', description: 'Permission to edit attendance entry type details.' },
+    { slug: 'attendance-entry-type.delete', name: 'Delete Attendance Entry Type', description: 'Permission to delete attendance entry types.' },
+
+    // Employee Attendance Entry
+    { slug: 'employee-attendance-entry.list', name: 'Employee Attendance Entry List', description: 'Permission to list employee attendance entries.' },
+    { slug: 'employee-attendance-entry.view', name: 'View Employee Attendance Entries', description: 'Permission to view employee attendance entries.' },
+    { slug: 'employee-attendance-entry.manage', name: 'Manage Employee Attendance Entries', description: 'Permission to create and manage employee attendance entries.' },
+    { slug: 'employee-attendance-entry.edit', name: 'Edit Employee Attendance Entry', description: 'Permission to edit employee attendance entry details.' },
+    { slug: 'employee-attendance-entry.delete', name: 'Delete Employee Attendance Entry', description: 'Permission to delete employee attendance entries.' },
 ];
 
 module.exports = permissions;

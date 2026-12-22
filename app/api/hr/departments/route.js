@@ -84,6 +84,15 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isValidUUID = (value) => typeof value === "string" && UUID_REGEX.test(value.trim());
+
+const parseIdList = (values) => [
+  ...new Set(
+    values
+      .flatMap((value) => String(value ?? "").split(","))
+      .map((value) => value.trim())
+      .filter((value) => value && value !== "all"),
+  ),
+];
 // Relations returned to the list / edit dialog
 const departmentInclude = {
   roles: { select: { id: true, name: true } },
@@ -260,8 +269,8 @@ export async function GET(request) {
     const dir = searchParams.get("dir") === "desc" ? "desc" : "asc";
     const query = searchParams.get("query")?.trim() || "";
 
-    const createdBy = searchParams.get("createdBy")?.trim() || "";
-    const updatedBy = searchParams.get("updatedBy")?.trim() || "";
+    const createdByIds = parseIdList(searchParams.getAll("createdBy"));
+    const updatedByIds = parseIdList(searchParams.getAll("updatedBy"));
 
     const description = searchParams.get("description")?.trim() || "";
     const departmentEmail = searchParams.get("departmentEmail")?.trim() || "";
@@ -367,8 +376,17 @@ export async function GET(request) {
       ];
     }
 
-    if (createdBy) where.createby = createdBy;
-    if (updatedBy) where.updateby = updatedBy;
+    if (createdByIds.length === 1) {
+      where.createby = createdByIds[0];
+    } else if (createdByIds.length > 1) {
+      where.createby = { in: createdByIds };
+    }
+
+    if (updatedByIds.length === 1) {
+      where.updateby = updatedByIds[0];
+    } else if (updatedByIds.length > 1) {
+      where.updateby = { in: updatedByIds };
+    }
 
     if (description) {
       where.description = { contains: description, mode: "insensitive" };
@@ -475,8 +493,8 @@ export async function GET(request) {
         status,
         isDefault,
         enableNameInTicketSection,
-        createdBy,
-        updatedBy,
+        createdBy: createdByIds,
+        updatedBy: updatedByIds,
         createdFrom,
         createdTo,
         updatedFrom,

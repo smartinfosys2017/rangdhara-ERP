@@ -305,8 +305,8 @@ const DepartmentList = () => {
   const [createdTo, setCreatedTo] = useState("");
   const [updatedFrom, setUpdatedFrom] = useState("");
   const [updatedTo, setUpdatedTo] = useState("");
-  const [createdByFilter, setCreatedByFilter] = useState("");
-  const [updatedByFilter, setUpdatedByFilter] = useState("");
+  const [createdByFilter, setCreatedByFilter] = useState([]);
+  const [updatedByFilter, setUpdatedByFilter] = useState([]);
 
   // Email report
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -500,8 +500,12 @@ const DepartmentList = () => {
       createdTo: createdTo || "",
       updatedFrom: updatedFrom || "",
       updatedTo: updatedTo || "",
-      createdBy: createdByFilter || "",
-      updatedBy: updatedByFilter || "",
+      createdBy: Array.isArray(createdByFilter)
+        ? createdByFilter.join(",")
+        : createdByFilter || "",
+      updatedBy: Array.isArray(updatedByFilter)
+        ? updatedByFilter.join(",")
+        : updatedByFilter || "",
     });
 
     const response = await apiFetch(
@@ -686,8 +690,12 @@ const DepartmentList = () => {
         createdTo: createdTo || "",
         updatedFrom: updatedFrom || "",
         updatedTo: updatedTo || "",
-        createdBy: createdByFilter || "",
-        updatedBy: updatedByFilter || "",
+        createdBy: Array.isArray(createdByFilter)
+          ? createdByFilter.join(",")
+          : createdByFilter || "",
+        updatedBy: Array.isArray(updatedByFilter)
+          ? updatedByFilter.join(",")
+          : updatedByFilter || "",
       });
 
     const firstResponse = await apiFetch(

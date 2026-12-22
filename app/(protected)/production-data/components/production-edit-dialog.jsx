@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RiRefreshLine } from "@remixicon/react";
+import {
+  RiRefreshLine,
+  RiCheckboxCircleFill,
+  RiErrorWarningFill,
+} from "@remixicon/react";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { CalendarDays, Check, ChevronsUpDown, Search } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -24,13 +28,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { SelectSearch } from "@/components/ui/select-search";
 import { Label } from "@/components/ui/label";
-import { RiCheckboxCircleFill, RiErrorWarningFill } from "@remixicon/react";
 import { Alert, AlertIcon, AlertTitle } from "@/components/ui/alert";
-import ProductionCustomFields, { validateRequiredCustomFields, } from "./production-custom-fields";
+import ProductionCustomFields, {
+  validateRequiredCustomFields,
+} from "./production-custom-fields";
 
 // ======================================================
 // API
@@ -45,6 +49,11 @@ const API = {
   staff: "/api/production?type=staff",
   positions: "/api/hr/Position?page=1&limit=10000&sort=createdAt&dir=desc",
 };
+
+// Same date + shift + item + machine is a duplicate.
+// The server performs the check against saved records.
+const DUPLICATE_PRODUCTION_MESSAGE =
+  "Production already exists for the same date, shift, item and machine.";
 
 // ======================================================
 // HELPERS
@@ -61,6 +70,8 @@ const getDefaultForm = () => ({
   displayQuantities: {},
   remarks: "",
 });
+
+const toArray = (value) => (Array.isArray(value) ? value : []);
 
 const getResponseList = (result) => {
   if (Array.isArray(result)) return result;
@@ -99,8 +110,7 @@ const getItemName = (item) =>
 const getItemUnitId = (item) =>
   item?.Unitid || item?.unitId || item?.unit?.id || item?.Unit?.id || "";
 
-const normalizeText = (value = "") =>
-  String(value).trim().toLowerCase();
+const normalizeText = (value = "") => String(value).trim().toLowerCase();
 
 const getMachineDepartmentIds = (machine) =>
   Array.isArray(machine?.departmentIds)
@@ -108,9 +118,7 @@ const getMachineDepartmentIds = (machine) =>
     : [];
 
 const getMachineStaffIds = (machine) =>
-  Array.isArray(machine?.staffIds)
-    ? machine.staffIds.map(String)
-    : [];
+  Array.isArray(machine?.staffIds) ? machine.staffIds.map(String) : [];
 
 const machineHasItem = (machine, selectedItem) => {
   if (!machine || !selectedItem) return false;
@@ -132,13 +140,13 @@ const machineHasItem = (machine, selectedItem) => {
     machine.itemDetails.some((detail) => {
       const assignedItem = String(detail?.Selecteditem ?? "");
 
-      return (
-        normalizeText(assignedItem) === itemName ||
-        assignedItem === itemId
-      );
+      return normalizeText(assignedItem) === itemName || assignedItem === itemId;
     })
   );
 };
+
+const getUnitLabel = (unitName, abbreviation) =>
+  unitName && abbreviation ? `(${abbreviation})` : unitName || abbreviation || "";
 
 const getItemUnitLabel = (item, units = []) => {
   const unitId = getItemUnitId(item);
@@ -149,28 +157,25 @@ const getItemUnitLabel = (item, units = []) => {
     item?.Unit ||
     null;
 
-  const unitName = unit?.unitName || item?.unitName || item?.UnitName || "";
-
-  const abbreviation =
-    unit?.abbreviation ||
-    item?.unitAbbreviation ||
-    item?.abbreviation ||
-    "";
-
-  if (unitName && abbreviation) return `(${abbreviation})`;
-
-  return unitName || abbreviation || "";
+  return getUnitLabel(
+    unit?.unitName || item?.unitName || item?.UnitName || "",
+    unit?.abbreviation || item?.unitAbbreviation || item?.abbreviation || "",
+  );
 };
+
+const getDisplayUnitLabel = (unit) =>
+  getUnitLabel(unit?.unitName || "", unit?.abbreviation || "");
 
 const toDateTimeInput = (value) => {
   if (!value) return "";
 
   const date = new Date(value);
 
-  return Number.isNaN(date.getTime())
-    ? ""
-    : format(date, "yyyy-MM-dd'T'HH:mm");
+  return Number.isNaN(date.getTime()) ? "" : format(date, "yyyy-MM-dd'T'HH:mm");
 };
+
+const toLocalDate = (value) =>
+  value ? new Date(`${value.slice(0, 10)}T00:00:00`) : undefined;
 
 const fetchJson = async (url, key) => {
   const response = await fetch(url, {
@@ -195,6 +200,56 @@ const fetchJson = async (url, key) => {
 
   return result;
 };
+
+// Capitalizes the first letter of every word in data values
+// (shift, machine, item). Keeps codes, hyphens and the rest
+// of each word exactly as stored, so "MC-01" stays "MC-01".
+const capitalizeWords = (value = "") =>
+  String(value).replace(
+    /(^|\s)([a-z])/g,
+    (_, space, char) => `${space}${char.toUpperCase()}`,
+  );
+
+// "23:00" -> "11:00 PM"
+const formatShiftTime = (value) => {
+  if (!value) return "--";
+
+  const match = String(value).match(/(\d{1,2}):(\d{2})/);
+
+  if (!match) return String(value);
+
+  const hours = Number(match[1]);
+  const period = hours >= 12 ? "PM" : "AM";
+  const hour12 = hours % 12 || 12;
+
+  return `${String(hour12).padStart(2, "0")}:${match[2]} ${period}`;
+};
+
+// "Day (11:00 PM - 12:00 PM)"
+const getShiftLabel = (shift) =>
+  `${shift?.name || ""} (${formatShiftTime(shift?.inTime)} - ${formatShiftTime(shift?.outTime)})`;
+
+const getDepartmentName = (department) =>
+  department?.name ||
+  department?.departmentName ||
+  `Department #${department?.id}`;
+
+const getStaffName = (staff, positions = []) => {
+  const name =
+    `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
+    staff?.email ||
+    `Staff #${staff?.id}`;
+
+  const position = positions.find(
+    (item) => String(item.id) === String(staff?.positionId),
+  );
+
+  const designation = position?.positionName || position?.name || "";
+
+  return designation ? `${name} (${designation})` : name;
+};
+
+const errorBorder = (invalid) => (invalid ? "!border-destructive" : "");
 
 // ======================================================
 // TOASTS
@@ -233,69 +288,22 @@ const showErrorToast = (message) => {
   );
 };
 
-// Title case for UI text (labels, placeholders).
-const toTitleCase = (value = "") =>
-  String(value)
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-
-// Capitalizes the first letter of every word in data values
-// (shift, machine, item). Keeps codes, hyphens and the rest
-// of each word exactly as stored, so "MC-01" stays "MC-01".
-const capitalizeWords = (value = "") =>
-  String(value).replace(/(^|\s)([a-z])/g, (_, space, char) =>
-    `${space}${char.toUpperCase()}`,
+// Defined once, outside the component, so it is not re-created every render.
+function RefreshButton({ disabled, spinning, onClick }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 shrink-0"
+      disabled={disabled}
+      onClick={onClick}
+      title="Refresh options"
+    >
+      <RiRefreshLine className={`size-4 ${spinning ? "animate-spin" : ""}`} />
+    </Button>
   );
-
-// "23:00" -> "11:00 PM"
-const formatShiftTime = (value) => {
-  if (!value) return "--";
-
-  const match = String(value).match(/(\d{1,2}):(\d{2})/);
-
-  if (!match) return String(value);
-
-  const hours = Number(match[1]);
-  const minutes = match[2];
-  const period = hours >= 12 ? "PM" : "AM";
-  const hour12 = hours % 12 || 12;
-
-  return `${String(hour12).padStart(2, "0")}:${minutes} ${period}`;
-};
-
-// "Day (11:00 PM - 12:00 PM)"
-const getShiftLabel = (shift) =>
-  `${shift?.name || ""} (${formatShiftTime(shift?.inTime)} - ${formatShiftTime(shift?.outTime)})`;
-
-const getDepartmentName = (department) =>
-  department?.name ||
-  department?.departmentName ||
-  `Department #${department?.id}`;
-
-const getStaffName = (staff, positions = []) => {
-  const name =
-    `${staff?.firstName || ""} ${staff?.lastName || ""}`.trim() ||
-    staff?.email ||
-    `Staff #${staff?.id}`;
-
-  const position = positions.find(
-    (item) => String(item.id) === String(staff?.positionId)
-  );
-
-  const designation =
-    position?.positionName ||
-    position?.name ||
-    "";
-
-  return designation ? `${name} (${designation})` : name;
-};
-
-// Same date + shift + item + machine is a duplicate.
-// The server performs the check against saved records.
-const DUPLICATE_PRODUCTION_MESSAGE =
-  "Production already exists for the same date, shift, item and machine.";
+}
 
 // ======================================================
 // COMPONENT
@@ -324,12 +332,20 @@ export default function ProductionEditDialog({
   const [positions, setPositions] = useState([]);
   const [refreshing, setRefreshing] = useState({});
 
+  // ======================================================
+  // DROPDOWN LOADING
+  // ======================================================
+
+  const applyDropdownData = useCallback((data = {}) => {
+    setShifts(toArray(data.shifts));
+    setMachines(toArray(data.machines));
+    setItems(toArray(data.items));
+    setUnits(toArray(data.units));
+  }, []);
+
   const refreshDropdown = useCallback(async (key, loadFunction) => {
     try {
-      setRefreshing((prev) => ({
-        ...prev,
-        [key]: true,
-      }));
+      setRefreshing((prev) => ({ ...prev, [key]: true }));
 
       await loadFunction();
 
@@ -338,28 +354,11 @@ export default function ProductionEditDialog({
       console.error(`REFRESH ${key} ERROR:`, error);
       showErrorToast(error?.message || "Failed to refresh dropdown.");
     } finally {
-      setRefreshing((prev) => ({
-        ...prev,
-        [key]: false,
-      }));
+      setRefreshing((prev) => ({ ...prev, [key]: false }));
     }
   }, []);
 
-  const loadShifts = async () => {
-    const result = await fetchJson(API.dropdowns, "production dropdowns");
-    setShifts(Array.isArray(result?.data?.shifts) ? result.data.shifts : []);
-  };
-
-  const loadItems = async () => {
-    const result = await fetchJson(API.dropdowns, "production dropdowns");
-    setItems(Array.isArray(result?.data?.items) ? result.data.items : []);
-  };
-
-  const loadMachines = async () => {
-    const result = await fetchJson(API.dropdowns, "production dropdowns");
-    setMachines(Array.isArray(result?.data?.machines) ? result.data.machines : []);
-  };
-  const loadAllDropdowns = async () => {
+  const loadAllDropdowns = useCallback(async () => {
     const [dropdownResult, departmentResult, positionResult] =
       await Promise.all([
         fetchJson(API.dropdowns, "production dropdowns"),
@@ -367,36 +366,14 @@ export default function ProductionEditDialog({
         fetchJson(API.positions, "positions"),
       ]);
 
-    const data = dropdownResult?.data || {};
-
-    setShifts(Array.isArray(data.shifts) ? data.shifts : []);
-    setMachines(Array.isArray(data.machines) ? data.machines : []);
-    setItems(Array.isArray(data.items) ? data.items : []);
-    setUnits(Array.isArray(data.units) ? data.units : []);
-
+    applyDropdownData(dropdownResult?.data);
     setDepartments(getResponseList(departmentResult));
     setPositions(getResponseList(positionResult));
-  };
-  const RefreshButton = ({ dropdownKey, loadFunction }) => (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="size-8 shrink-0"
-      disabled={
-        loadingDropdowns ||
-        refreshing[dropdownKey] ||
-        (dropdownKey === "all" && Object.values(refreshing).some(Boolean))
-      }
-      onClick={() => refreshDropdown(dropdownKey, loadFunction)}
-      title="Refresh options"
-    >
-      <RiRefreshLine
-        className={`size-4 ${refreshing[dropdownKey] ? "animate-spin" : ""
-          }`}
-      />
-    </Button>
-  );
+  }, [applyDropdownData]);
+
+  const refreshDisabled =
+    loadingDropdowns || Object.values(refreshing).some(Boolean);
+
   // Saved ids of the record being edited. A saved shift, machine or item
   // that is now inactive is not in the dropdown, so it is only validated
   // when the user changes it.
@@ -405,10 +382,6 @@ export default function ProductionEditDialog({
   const originalItemId = String(
     item?.itemId || item?.item?.id || item?.ItemMasterid || "",
   );
-
-  // ======================================================
-  // LOAD DROPDOWNS
-  // ======================================================
 
   useEffect(() => {
     if (!open) return;
@@ -431,7 +404,10 @@ export default function ProductionEditDialog({
         if (departmentResult.status === "fulfilled") {
           setDepartments(getResponseList(departmentResult.value));
         } else {
-          console.error("PRODUCTION DEPARTMENTS ERROR:", departmentResult.reason);
+          console.error(
+            "PRODUCTION DEPARTMENTS ERROR:",
+            departmentResult.reason,
+          );
           setDepartments([]);
         }
 
@@ -443,21 +419,13 @@ export default function ProductionEditDialog({
         }
 
         if (dropdownResult.status === "fulfilled") {
-          const data = dropdownResult.value?.data || {};
-
-          setShifts(Array.isArray(data.shifts) ? data.shifts : []);
-          setMachines(Array.isArray(data.machines) ? data.machines : []);
-          setItems(Array.isArray(data.items) ? data.items : []);
-          setUnits(Array.isArray(data.units) ? data.units : []);
+          applyDropdownData(dropdownResult.value?.data);
         } else {
           console.error("PRODUCTION DROPDOWNS ERROR:", dropdownResult.reason);
           showErrorToast(
             dropdownResult.reason?.message || "Failed to load dropdowns.",
           );
-          setShifts([]);
-          setMachines([]);
-          setItems([]);
-          setUnits([]);
+          applyDropdownData({});
         }
       } finally {
         if (!cancelled) setLoadingDropdowns(false);
@@ -469,7 +437,7 @@ export default function ProductionEditDialog({
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, applyDropdownData]);
 
   // ======================================================
   // LOAD PRODUCTION DATA
@@ -481,11 +449,9 @@ export default function ProductionEditDialog({
     if (item) {
       setForm({
         productionDate: toDateTimeInput(item?.productionDate),
-        shiftId: String(item?.shiftId || item?.shift?.id || ""),
-        machineId: String(item?.machineId || item?.machine?.id || ""),
-        itemId: String(
-          item?.itemId || item?.item?.id || item?.ItemMasterid || "",
-        ),
+        shiftId: originalShiftId,
+        machineId: originalMachineId,
+        itemId: originalItemId,
         productionQuantity: item?.productionQuantity ?? "",
         displayQuantities: item?.displayQuantities ?? {},
         remarks: item?.remarks || "",
@@ -548,16 +514,10 @@ export default function ProductionEditDialog({
         // Remove selected staff who are not in the selected departments.
         const validIds = new Set(list.map((staff) => String(staff.id)));
 
-        setForm((prev) => {
-          const staffIds = prev.staffIds.filter((id) =>
-            validIds.has(String(id))
-          );
-
-          return {
-            ...prev,
-            staffIds,
-          };
-        });
+        setForm((prev) => ({
+          ...prev,
+          staffIds: prev.staffIds.filter((id) => validIds.has(String(id))),
+        }));
       } catch (error) {
         if (cancelled) return;
 
@@ -575,6 +535,10 @@ export default function ProductionEditDialog({
       cancelled = true;
     };
   }, [open, departmentKey]);
+
+  // ======================================================
+  // OPTIONS
+  // ======================================================
 
   const departmentOptions = useMemo(
     () =>
@@ -598,26 +562,16 @@ export default function ProductionEditDialog({
     () =>
       shifts.map((shift) => {
         const label = getShiftLabel(shift);
-
-        return {
-          value: String(shift.id),
-          label,
-          title: label,
-        };
+        return { value: String(shift.id), label, title: label };
       }),
     [shifts],
   );
 
   const itemOptions = useMemo(
     () =>
-      items.map((item) => {
-        const label = getItemName(item);
-
-        return {
-          value: String(getItemId(item)),
-          label,
-          title: label,
-        };
+      items.map((record) => {
+        const label = getItemName(record);
+        return { value: String(getItemId(record)), label, title: label };
       }),
     [items],
   );
@@ -626,15 +580,11 @@ export default function ProductionEditDialog({
     () =>
       machines.map((machine) => {
         const label = `${machine.machineName || ""} - ${machine.machineNumber || ""}`;
-
-        return {
-          value: String(machine.id),
-          label,
-          title: label,
-        };
+        return { value: String(machine.id), label, title: label };
       }),
     [machines],
   );
+
   // ======================================================
   // SELECTED OPTIONS
   // ======================================================
@@ -659,31 +609,34 @@ export default function ProductionEditDialog({
   );
 
   // Unit label is shown only when an item is selected.
-  const unitLabel = selectedItem
-    ? getItemUnitLabel(selectedItem, units)
-    : "";
+  const unitLabel = useMemo(
+    () => (selectedItem ? getItemUnitLabel(selectedItem, units) : ""),
+    [selectedItem, units],
+  );
 
-  const displayUnits = useMemo(() => {
-    const displayUnitIds = Array.isArray(selectedItem?.DisplayUnitids)
-      ? selectedItem.DisplayUnitids
-      : [];
+  const displayUnits = useMemo(
+    () =>
+      toArray(selectedItem?.DisplayUnitids)
+        .map((id) => units.find((unit) => String(unit.id) === String(id)))
+        .filter(Boolean),
+    [selectedItem, units],
+  );
 
-    return displayUnitIds
-      .map((id) =>
-        units.find((unit) => String(unit.id) === String(id))
-      )
-      .filter(Boolean);
-  }, [selectedItem, units]);
+  // ======================================================
+  // CHANGE HANDLERS
+  // ======================================================
 
-  const getDisplayUnitLabel = (unit) => {
-    const name = unit?.unitName || "";
-    const abbreviation = unit?.abbreviation || "";
+  const patchForm = (patch) => setForm((prev) => ({ ...prev, ...patch }));
 
-    if (name && abbreviation) {
-      return `(${abbreviation})`;
-    }
+  const clearErrors = (fields) =>
+    setErrors((prev) => ({
+      ...prev,
+      ...Object.fromEntries(fields.map((field) => [field, ""])),
+    }));
 
-    return name || abbreviation;
+  const handleChange = (field, value) => {
+    patchForm({ [field]: value });
+    clearErrors([field]);
   };
 
   const updateDisplayQuantity = (unitId, value) => {
@@ -695,111 +648,65 @@ export default function ProductionEditDialog({
       },
     }));
   };
-  // ======================================================
-  // CHANGE FIELD
-  // ======================================================
-
-  const handleChange = (field, value) => {
-    setForm((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-
-    setErrors((prev) => ({
-      ...prev,
-      [field]: "",
-    }));
-  };
 
   const handleItemChange = (value) => {
     const selected = items.find(
-      (record) => String(getItemId(record)) === String(value)
+      (record) => String(getItemId(record)) === String(value),
     );
 
     if (!selected) {
-      setForm((prev) => ({
-        ...prev,
+      patchForm({
         itemId: "",
         machineId: "",
         departmentIds: [],
         displayQuantities: {},
         staffIds: [],
-      }));
+      });
 
-      setErrors((prev) => ({
-        ...prev,
-        itemId: "",
-        productionDate: "",
-        machineId: "",
-      }));
+      clearErrors(["itemId", "productionDate", "machineId"]);
 
       return;
     }
 
     // Find machines assigned to the selected item.
     const matchingMachines = machines.filter((machine) =>
-      machineHasItem(machine, selected)
+      machineHasItem(machine, selected),
     );
 
     // Keep the current machine if it supports this item.
     // Otherwise select the first matching machine.
     const matchedMachine =
       matchingMachines.find(
-        (machine) =>
-          String(machine.id) === String(form.machineId)
+        (machine) => String(machine.id) === String(form.machineId),
       ) ||
       matchingMachines[0] ||
       null;
 
-    setForm((prev) => ({
-      ...prev,
+    patchForm({
       itemId: String(getItemId(selected)),
       machineId: matchedMachine ? String(matchedMachine.id) : "",
       departmentIds: getMachineDepartmentIds(matchedMachine),
       staffIds: getMachineStaffIds(matchedMachine),
       displayQuantities: {},
-    }));
+    });
 
-    setErrors((prev) => ({
-      ...prev,
-      itemId: "",
-      productionDate: "",
-      machineId: "",
-    }));
+    clearErrors(["itemId", "productionDate", "machineId"]);
   };
 
   const handleMachineChange = (value) => {
-    const selectedMachine = machines.find(
-      (machine) => String(machine.id) === String(value)
+    const machine = machines.find((record) => String(record.id) === String(value));
+
+    patchForm(
+      machine
+        ? {
+          machineId: String(machine.id),
+          departmentIds: getMachineDepartmentIds(machine),
+          staffIds: getMachineStaffIds(machine),
+        }
+        : { machineId: "", departmentIds: [], staffIds: [] },
     );
 
-    if (!selectedMachine) {
-      setForm((prev) => ({
-        ...prev,
-        machineId: "",
-        departmentIds: [],
-        staffIds: [],
-      }));
-
-      setErrors((prev) => ({
-        ...prev,
-        machineId: "",
-      }));
-
-      return;
-    }
-
-    setForm((prev) => ({
-      ...prev,
-      machineId: String(selectedMachine.id),
-      departmentIds: getMachineDepartmentIds(selectedMachine),
-      staffIds: getMachineStaffIds(selectedMachine),
-    }));
-
-    setErrors((prev) => ({
-      ...prev,
-      machineId: "",
-    }));
+    clearErrors(["machineId"]);
   };
 
   const handleDepartmentsChange = (values) => {
@@ -812,22 +719,12 @@ export default function ProductionEditDialog({
       staffIds: selected.length ? prev.staffIds : [],
     }));
 
-    setErrors((prev) => ({
-      ...prev,
-      departmentIds: "",
-    }));
+    clearErrors(["departmentIds"]);
   };
 
   const handleStaffChange = (values) => {
-    setForm((prev) => ({
-      ...prev,
-      staffIds: Array.isArray(values) ? values.map(String) : [],
-    }));
-
-    setErrors((prev) => ({
-      ...prev,
-      staffIds: "",
-    }));
+    patchForm({ staffIds: Array.isArray(values) ? values.map(String) : [] });
+    clearErrors(["staffIds"]);
   };
 
   // ======================================================
@@ -929,10 +826,9 @@ export default function ProductionEditDialog({
       displayQuantities: Object.fromEntries(
         Object.entries(form.displayQuantities || {})
           .filter(
-            ([, value]) =>
-              value !== "" && value !== null && value !== undefined
+            ([, value]) => value !== "" && value !== null && value !== undefined,
           )
-          .map(([unitId, value]) => [unitId, Number(value)])
+          .map(([unitId, value]) => [unitId, Number(value)]),
       ),
       remarks: form.remarks.trim(),
       departmentIds: form.departmentIds,
@@ -945,9 +841,7 @@ export default function ProductionEditDialog({
 
       const response = await fetch(API.production, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(productionData),
       });
 
@@ -955,8 +849,7 @@ export default function ProductionEditDialog({
 
       // Same date + shift + item + machine already saved.
       if (response.status === 409 || result.duplicate) {
-        const message =
-          result.message || DUPLICATE_PRODUCTION_MESSAGE;
+        const message = result.message || DUPLICATE_PRODUCTION_MESSAGE;
 
         setErrors((prev) => ({
           ...prev,
@@ -1004,16 +897,17 @@ export default function ProductionEditDialog({
         variant="fullscreen"
       >
         <DialogHeader>
-          <DialogTitle>Edit Production
+          <DialogTitle>
+            Edit Production
             <RefreshButton
-              dropdownKey="all"
-              loadFunction={loadAllDropdowns}
+              disabled={refreshDisabled}
+              spinning={Boolean(refreshing.all)}
+              onClick={() => refreshDropdown("all", loadAllDropdowns)}
             />
           </DialogTitle>
           <DialogDescription>Update production information.</DialogDescription>
         </DialogHeader>
 
-        {/* <ScrollArea className="min-h-0 flex-1 py-0 mb-5 ps-0 pe-3 -me-7"> */}
         <DialogBody className="space-y-6">
           <div className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
             {/* PRODUCTION DATE */}
@@ -1027,30 +921,19 @@ export default function ProductionEditDialog({
                   <Button
                     type="button"
                     variant="outline"
-                    className={`w-full justify-start text-left font-normal ${errors.productionDate
-                      ? "!border-destructive"
-                      : ""
-                      }`}
+                    className={`w-full justify-start text-left font-normal ${errorBorder(errors.productionDate)}`}
                   >
                     <CalendarDays className="mr-2 size-4" />
                     {form.productionDate
-                      ? format(
-                        new Date(`${form.productionDate.slice(0, 10)}T00:00:00`),
-                        "dd MMM yyyy",
-                      )
+                      ? format(toLocalDate(form.productionDate), "dd MMM yyyy")
                       : "Select date"}
-
                   </Button>
                 </PopoverTrigger>
 
                 <PopoverContent className="w-auto p-0" align="start">
                   <Calendar
                     mode="single"
-                    selected={
-                      form.productionDate
-                        ? new Date(`${form.productionDate.slice(0, 10)}T00:00:00`)
-                        : undefined
-                    }
+                    selected={toLocalDate(form.productionDate)}
                     onSelect={(date) =>
                       handleChange(
                         "productionDate",
@@ -1089,7 +972,7 @@ export default function ProductionEditDialog({
                 searchPlaceholder="Search shift..."
                 emptyMessage="No shifts found."
                 disabled={loadingDropdowns}
-                triggerClassName={errors.shiftId ? "!border-destructive" : ""}
+                triggerClassName={errorBorder(errors.shiftId)}
               />
 
               {errors.shiftId && (
@@ -1113,7 +996,7 @@ export default function ProductionEditDialog({
                 searchPlaceholder="Search item..."
                 emptyMessage="No items found."
                 disabled={loadingDropdowns || items.length === 0}
-                triggerClassName={errors.itemId ? "!border-destructive" : ""}
+                triggerClassName={errorBorder(errors.itemId)}
               />
 
               {errors.itemId && (
@@ -1137,7 +1020,7 @@ export default function ProductionEditDialog({
                 searchPlaceholder="Search machine..."
                 emptyMessage="No machines found."
                 disabled={loadingDropdowns}
-                triggerClassName={errors.machineId ? "!border-destructive" : ""}
+                triggerClassName={errorBorder(errors.machineId)}
               />
 
               {errors.machineId && (
@@ -1148,8 +1031,7 @@ export default function ProductionEditDialog({
             {/* DEPARTMENTS */}
             <div className="space-y-2">
               <label className="mb-2 block text-sm font-medium">
-                Select Department{" "}
-                {/* <span className="text-destructive">*</span> */}
+                Select Department
               </label>
 
               <MultiSelect
@@ -1172,8 +1054,7 @@ export default function ProductionEditDialog({
             {/* STAFF (BASED ON SELECTED DEPARTMENTS) */}
             <div className="space-y-2">
               <label className="mb-2 block text-sm font-medium">
-                Select Staff{" "}
-                {/* <span className="text-destructive">*</span> */}
+                Select Staff
               </label>
 
               <MultiSelect
@@ -1189,32 +1070,22 @@ export default function ProductionEditDialog({
                 emptyMessage="No staff found in selected departments."
                 className="w-full"
                 disabled={
-                  loadingDropdowns ||
-                  loadingStaff ||
-                  !form.departmentIds.length
+                  loadingDropdowns || loadingStaff || !form.departmentIds.length
                 }
               />
 
               {errors.staffIds && (
-                <p className="text-xs text-destructive">
-                  {errors.staffIds}
-                </p>
+                <p className="text-xs text-destructive">{errors.staffIds}</p>
               )}
             </div>
 
             {/* PRIMARY AND DISPLAY QUANTITIES */}
             <div className="col-span-1 space-y-3 sm:col-span-2">
-              <div
-                className={`grid grid-cols-1 gap-4 ${displayUnits.length > 0
-                  ? "sm:grid-cols-2 lg:grid-cols-2"
-                  : "sm:grid-cols-2"
-                  }`}
-              >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
                 {/* PRIMARY QUANTITY */}
                 <div>
                   <label className="mb-2 block text-sm font-medium">
-                    Quantity{" "}
-                    <span className="text-destructive">*</span>
+                    Quantity <span className="text-destructive">*</span>
                   </label>
 
                   <div className="relative">
@@ -1227,8 +1098,7 @@ export default function ProductionEditDialog({
                       onChange={(event) =>
                         handleChange("productionQuantity", event.target.value)
                       }
-                      className={`${unitLabel ? "pr-36" : ""} ${errors.productionQuantity ? "!border-destructive" : ""
-                        }`}
+                      className={`${unitLabel ? "pr-18" : ""} ${errorBorder(errors.productionQuantity)}`}
                     />
 
                     {unitLabel && (
@@ -1260,14 +1130,12 @@ export default function ProductionEditDialog({
                           type="number"
                           min="0"
                           step="any"
-                          value={
-                            form.displayQuantities?.[String(unit.id)] ?? ""
-                          }
+                          value={form.displayQuantities?.[String(unit.id)] ?? ""}
                           placeholder="Enter display quantity"
                           onChange={(event) =>
                             updateDisplayQuantity(unit.id, event.target.value)
                           }
-                          className={label ? "pr-36" : ""}
+                          className={label ? "pr-18" : ""}
                         />
 
                         {label && (
@@ -1315,7 +1183,6 @@ export default function ProductionEditDialog({
             </div>
           </div>
         </DialogBody>
-        {/* </ScrollArea> */}
 
         <DialogFooter className="gap-2">
           <Button

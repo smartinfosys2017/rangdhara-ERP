@@ -44,6 +44,7 @@ import {
     UrlField,
     getUrlError,
 } from "./document-add-dialog";
+import { useAttachmentPaths } from "@/lib/use-attachment-paths";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -126,21 +127,6 @@ const parseDateValue = (value) =>
         ? new Date(`${String(value).slice(0, 10)}T00:00:00`)
         : undefined;
 
-const formatValidUntil = (item) => {
-    if (item?.isLifetime) return "Lifetime";
-    if (!item?.validUntil) return "-";
-
-    const date = new Date(item.validUntil);
-
-    if (Number.isNaN(date.getTime())) return "-";
-
-    return date.toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-    });
-};
-
 const DocumentVersionDialog = ({
     open,
     documentItem,
@@ -148,12 +134,15 @@ const DocumentVersionDialog = ({
     onSuccess,
 }) => {
     const [form, setForm] = useState(emptyVersionForm);
-
+    const paths = useAttachmentPaths({
+        categoryName: documentItem?.categoryName,
+        documentNumber: form.documentNumber,
+        documentTitle: documentItem?.documentTitle,
+    });
     const [files, setFiles] = useState([]);
     const [loading, setLoading] = useState(false);
     const [urlError, setUrlError] = useState("");
 
-    const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
     const [customFields, setCustomFields] = useState({});
 
     const currentLifetime = Boolean(documentItem?.isLifetime);
@@ -176,7 +165,7 @@ const DocumentVersionDialog = ({
 
     useEffect(() => {
         if (!open || !documentItem) return;
-
+        paths.reset();
         setForm({
             ...emptyVersionForm,
             // A lifetime document must remain lifetime when renewed.
@@ -243,12 +232,9 @@ const DocumentVersionDialog = ({
 
         if (!form.isLifetime && form.validUntil) {
             // Check against the previous version's Valid Until
-            if (
-                currentValidUntil &&
-                form.validUntil < currentValidUntil
-            ) {
+            if (currentValidUntil && form.validUntil <= currentValidUntil) {
                 showErrorToast(
-                    "Valid Until cannot be earlier than the previous version's Valid Until."
+                    "Valid Until must be later than the previous version's Valid Until."
                 );
                 return;
             }
@@ -285,6 +271,7 @@ const DocumentVersionDialog = ({
                         ? null
                         : form.validUntil,
                     isLifetime: form.isLifetime,
+                    attachmentStamps: paths.getStamps(files),
                 })
             );
 
@@ -406,7 +393,7 @@ const DocumentVersionDialog = ({
                                 label="Document URL"
                                 value={documentItem?.documentUrl || ""}
                                 onChange={() => { }}
-                                readOnly
+                                disabled
                             />
 
                             {/* DESCRIPTION */}
@@ -486,14 +473,23 @@ const DocumentVersionDialog = ({
                                     label="Valid Until"
                                     required={false}
                                     value={form.validUntil}
-                                    onChange={(value) =>
-                                        updateField("validUntil", value)
-                                    }
+                                    onChange={(value) => updateField("validUntil", value)}
                                     disabled={loading || form.isLifetime}
+                                    defaultMonth={
+                                        form.issueDate
+                                            ? parseDateValue(form.issueDate)
+                                            : currentValidUntil
+                                                ? parseDateValue(currentValidUntil)
+                                                : undefined
+                                    }
                                     disabledDates={
                                         minValidUntil
                                             ? {
-                                                before: parseDateValue(minValidUntil),
+                                                before: (() => {
+                                                    const date = parseDateValue(minValidUntil);
+                                                    date.setDate(date.getDate() + 1);
+                                                    return date;
+                                                })(),
                                             }
                                             : undefined
                                     }
@@ -548,6 +544,7 @@ const DocumentVersionDialog = ({
                                 <FileUpload
                                     value={files}
                                     onFilesChange={setFiles}
+                                    getFinalFilePath={paths.getPath}
                                     existingFiles={[]}
                                     onExistingFilesChange={() => { }}
                                     maxFiles={MAX_FILES}

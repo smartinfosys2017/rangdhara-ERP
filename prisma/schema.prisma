@@ -1141,6 +1141,82 @@ model Position {
   @@map("position")
 }
 
+model PayHeadType {
+  id                  String    @id @default(uuid())
+  name                String    @db.VarChar(255)
+  description         String?
+  effectOnTotalSalary String    @default("+") @db.VarChar(20)
+  status              Boolean   @default(true)
+  isDefault           Boolean   @default(false)
+  customFields        Json?     @default("{}")
+  createby            String?
+  updateby            String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+  lastSyncAt          DateTime?
+
+  @@index([name])
+  @@index([effectOnTotalSalary])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([createdAt])
+  @@map("payhead_type")
+}
+
+model AttendanceEntryType {
+  id                String                    @id @default(uuid())
+  name              String                    @db.VarChar(255)
+  description       String?
+  effectOnSalary    String?                   @db.VarChar(20)
+  approved          Float?
+  unapproved        Float?
+  status            Boolean                   @default(true)
+  customFields      Json?                     @default("{}")
+  createby          String?
+  updateby          String?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  deletedAt         DateTime?
+  lastSyncAt        DateTime?
+  attendanceEntries EmployeeAttendanceEntry[]
+
+  @@index([name])
+  @@index([effectOnSalary])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([createdAt])
+  @@map("attendance_entry_type")
+}
+
+model EmployeeAttendanceEntry {
+  id           String    @id @default(uuid())
+  employeeId   String
+  entryTypeId  String
+  entryDate    DateTime  @db.Date
+  entryTime    String?   @db.VarChar(10)
+  comment      String?
+  status       String    @default("Approved") @db.VarChar(20)
+  customFields Json?     @default("{}")
+  createby     String?
+  updateby     String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+  lastSyncAt   DateTime?
+
+  employee  Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  entryType AttendanceEntryType @relation(fields: [entryTypeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@index([entryTypeId])
+  @@index([entryDate])
+  @@index([status])
+  @@index([deletedAt])
+  @@index([createdAt])
+  @@map("employee_attendance_entry")
+}
+
 model ChecklistItem {
   id               String            @id @default(uuid())
   itemName         String            @db.VarChar(255)
@@ -1209,14 +1285,15 @@ model Employee {
   createby           String?
   updateby           String?
   // Timestamps
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-  isTrashed          Boolean               @default(false)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  isTrashed          Boolean                   @default(false)
   customFields       Json?
   // Employee Detail Relations
   familyDetail       EmployeeFamilyDetail?
   professionalDetail ProfessionalDetail?
   checklistDetails   ChecklistDetail[]
+  attendanceEntries  EmployeeAttendanceEntry[]
 
   @@index([firstName])
   @@index([lastName])
@@ -1929,7 +2006,7 @@ model Report {
   createby      String?
   updateby      String?
   createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  updatedAt     DateTime?
   deletedAt     DateTime?
   lastSyncAt    DateTime?
 

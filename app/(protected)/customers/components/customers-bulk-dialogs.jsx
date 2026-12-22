@@ -77,7 +77,7 @@ export function CustomersActiveDialog({
       selectedCount={selectedCount}
       loading={loading}
       onConfirm={onConfirm}
-      title="Mark Customers Active"
+      title="Mark Vendors Active"
       icon={<CheckCircle className="size-5 text-green-600" />}
       description={
         <>
@@ -113,7 +113,7 @@ export function CustomersInactiveDialog({
       selectedCount={selectedCount}
       loading={loading}
       onConfirm={onConfirm}
-      title="Mark Customers Inactive"
+      title="Mark Vendors Inactive"
       icon={<XCircle className="size-5 text-red-600" />}
       description={
         <>
@@ -150,7 +150,7 @@ export function CustomersBulkDeleteDialog({
       selectedCount={selectedCount}
       loading={loading}
       onConfirm={onConfirm}
-      title="Delete Customers"
+      title="Delete Vendors"
       icon={
         <span className="flex size-9 items-center justify-center rounded-full bg-destructive/10">
           <Trash2 className="size-5 text-destructive" />

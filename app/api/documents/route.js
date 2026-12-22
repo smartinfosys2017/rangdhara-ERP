@@ -8,6 +8,7 @@ import {
     DOCUMENT_UPLOAD_FOLDER,
     getDocumentUploadUrl,
     getDocumentUploadFileName,
+    buildDocumentRelativePath,
 } from "@/lib/document-files";
 
 const UPLOAD_DIR = path.join(
@@ -396,57 +397,68 @@ const parseRequestBody = async (request) => {
 const deleteFiles = async (attachments = []) => {
     await Promise.all(
         attachments.map(async (file) => {
-            const filename = getDocumentUploadFileName(file?.url);
+            // New files store their path. Older files only have a flat file name.
+            const relative = file?.path || getDocumentUploadFileName(file?.url);
 
-            if (!filename) return;
+            if (!relative) return;
+
+            const target = path.resolve(UPLOAD_DIR, relative);
+
+            // Never delete outside the documents folder.
+            if (!target.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) return;
 
             try {
-                await unlink(path.join(UPLOAD_DIR, filename));
+                await unlink(target);
             } catch (error) {
                 if (error.code !== "ENOENT") {
-                    console.error(
-                        "Document attachment delete error:",
-                        error
-                    );
+                    console.error("Document attachment delete error:", error);
                 }
             }
         })
     );
 };
 
-const saveFiles = async (files) => {
-    if (!files.length) return [];
+// ctx = { categoryName, documentNumber, documentTitle }
+const resolveStamp = (value, fallback) => {
+    const n = Number(value);
+    // Accept the client's timestamp only if it is a recent integer.
+    return Number.isInteger(n) && Math.abs(Date.now() - n) < 24 * 60 * 60 * 1000
+        ? n
+        : fallback;
+};
 
+const saveFiles = async (files, ctx = {}) => {
+    if (!files.length) return [];
     if (files.length > MAX_FILES) {
         throw httpError(`You can attach up to ${MAX_FILES} files.`);
     }
 
-    await mkdir(UPLOAD_DIR, { recursive: true });
-
     const saved = [];
 
     try {
-        for (const file of files) {
+        for (const [index, file] of files.entries()) {
             if (file.size > MAX_FILE_SIZE) {
                 throw httpError(`${file.name} is larger than 10 MB.`);
             }
 
-            const ext = path
-                .extname(file.name)
-                .toLowerCase()
-                .replace(/[^.a-z0-9]/g, "");
+            const relativePath = buildDocumentRelativePath({
+                categoryName: ctx.categoryName,
+                documentNumber: ctx.documentNumber,
+                documentTitle: ctx.documentTitle,
+                originalName: file.name,
+                stamp: resolveStamp(ctx.stamps?.[index], Date.now() + index),
+            });
 
-            const storedName = `${crypto.randomUUID()}${ext}`;
+            const target = path.join(UPLOAD_DIR, relativePath);
 
-            await writeFile(
-                path.join(UPLOAD_DIR, storedName),
-                Buffer.from(await file.arrayBuffer())
-            );
+            await mkdir(path.dirname(target), { recursive: true });
+            await writeFile(target, Buffer.from(await file.arrayBuffer()));
 
             saved.push({
                 id: crypto.randomUUID(),
                 name: file.name,
-                url: getDocumentUploadUrl(storedName),
+                url: getDocumentUploadUrl(relativePath),
+                path: relativePath,
                 size: file.size,
                 type: file.type || "application/octet-stream",
             });
@@ -458,6 +470,7 @@ const saveFiles = async (files) => {
         throw error;
     }
 };
+
 // Ids of the Documents root group(s) and every descendant group.
 const getDocumentGroupIds = async (db = prisma) => {
     const groups = await db.itemGroup.findMany({
@@ -947,6 +960,36 @@ export async function GET(request) {
             where.versions = { some: currentVersionWhere };
         }
         if (query) {
+            const matchingAttachmentVersions = await prisma.documentVersion.findMany({
+                where: {
+                    isCurrent: true,
+                    deletedAt: null,
+                },
+                select: {
+                    documentId: true,
+                    attachments: true,
+                },
+            });
+
+            const searchTerm = query.toLowerCase();
+
+            const attachmentDocumentIds = [
+                ...new Set(
+                    matchingAttachmentVersions
+                        .filter((version) =>
+                            normalizeArray(version.attachments).some((file) => {
+                                const savedPath = String(file?.path || file?.url || "");
+                                const savedFileName = decodeURIComponent(
+                                    savedPath.split("/").pop() || "",
+                                );
+
+                                return savedFileName.toLowerCase().includes(searchTerm);
+                            }),
+                        )
+                        .map((version) => version.documentId),
+                ),
+            ];
+
             where.OR = [
                 { documentTitle: { contains: query, mode: "insensitive" } },
                 { documentUrl: { contains: query, mode: "insensitive" } },
@@ -984,6 +1027,9 @@ export async function GET(request) {
                         },
                     },
                 },
+                ...(attachmentDocumentIds.length
+                    ? [{ id: { in: attachmentDocumentIds } }]
+                    : []),
             ];
         }
 
@@ -1077,7 +1123,21 @@ const handleAddVersion = async (request, body, files) => {
 
         validateDocumentDates(issueDate, validUntil);
 
-        uploaded = await saveFiles(files);
+        const parent = await prisma.document.findFirst({
+            where: { id: documentId, isCategory: false, deletedAt: null },
+            select: { documentTitle: true, categoryId: true },
+        });
+
+        if (!parent) throw httpError("Document not found.", 404);
+
+        const categoryNames = await getCategoryNames([parent.categoryId]);
+
+        uploaded = await saveFiles(files, {
+            categoryName: categoryNames[parent.categoryId],
+            documentNumber,
+            documentTitle: parent.documentTitle,
+            stamps: body.attachmentStamps,
+        });
 
         const document = await runTransaction(async (tx) => {
             const existing = await tx.document.findFirst({
@@ -1219,7 +1279,7 @@ export async function POST(request) {
         }
 
         const categoryId = body.categoryId || null;
-        await validateCategory(categoryId);
+        const category = await validateCategory(categoryId);
 
         // Version-level fields
         const documentNumber = normalizeString(body.documentNumber);
@@ -1247,7 +1307,12 @@ export async function POST(request) {
         const status = normalizeBoolean(body.status, true);
         const isDefault = normalizeBoolean(body.isDefault, false);
 
-        uploaded = await saveFiles(files);
+        uploaded = await saveFiles(files, {
+            categoryName: category.groupName,
+            documentNumber,
+            documentTitle,
+            stamps: body.attachmentStamps,
+        });
 
         const document = await runTransaction(async (tx) => {
             if (isDefault) {
@@ -1379,7 +1444,19 @@ const handleEditVersion = async (body, files) => {
             ? currentFiles.filter((file) => !keepUrls.has(file.url))
             : [];
 
-        uploaded = await saveFiles(files);
+        const parent = await prisma.document.findFirst({
+            where: { id, deletedAt: null },
+            select: { documentTitle: true, categoryId: true },
+        });
+
+        const categoryNames = await getCategoryNames([parent?.categoryId]);
+
+        uploaded = await saveFiles(files, {
+            categoryName: categoryNames[parent?.categoryId],
+            documentNumber,
+            documentTitle: parent?.documentTitle,
+            stamps: body.attachmentStamps,
+        });
 
         const nextAttachments = [...kept, ...uploaded];
 
@@ -1501,7 +1578,7 @@ export async function PUT(request) {
                 ? body.categoryId || null
                 : existing.categoryId;
 
-        await validateCategory(categoryId);
+        const category = await validateCategory(categoryId);
 
         const description =
             body.description !== undefined
@@ -1615,7 +1692,12 @@ export async function PUT(request) {
             ? currentFiles.filter((file) => !keepUrls.has(file.url))
             : [];
 
-        uploaded = await saveFiles(files);
+        uploaded = await saveFiles(files, {
+            categoryName: category.groupName,
+            documentNumber,
+            documentTitle,
+            stamps: body.attachmentStamps,
+        });
 
         const nextAttachments = [...kept, ...uploaded];
 

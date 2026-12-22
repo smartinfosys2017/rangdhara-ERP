@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   RiCheckboxCircleFill,
   RiErrorWarningFill,
+  RiRefreshLine,
 } from "@remixicon/react";
 
 import {
@@ -214,6 +215,23 @@ const getBrandRestockData = (itemMaster) => {
   };
 };
 
+function RefreshButton({ disabled, refreshing, onClick }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-8 shrink-0"
+      disabled={disabled}
+      onClick={onClick}
+      title="Refresh all dropdowns"
+      aria-label="Refresh all dropdowns"
+    >
+      <RiRefreshLine className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
+    </Button>
+  );
+}
+
 // ======================================================
 // MAIN COMPONENT
 // ======================================================
@@ -238,6 +256,7 @@ export default function ItemMasterEditDialog({
   const [customFields, setCustomFields] = useState({});
   const [errors, setErrors] = useState({});
   const [form, setForm] = useState(createInitialForm);
+  const [refreshing, setRefreshing] = useState(false);
 
   // ====================================================
   // DROPDOWN OPTIONS
@@ -406,114 +425,98 @@ export default function ItemMasterEditDialog({
   // LOAD STANDARD DROPDOWNS
   // ====================================================
 
-  useEffect(() => {
-    if (!open) return;
+  const loadStandardDropdowns = useCallback(async () => {
+    const [
+      groupRes,
+      unitRes,
+      taxRes,
+      locationRes,
+      machineRes,
+      itemConditionRes,
+    ] = await Promise.all([
+      apiFetch("/api/inventory/item-groups?limit=100&status=active"),
+      apiFetch("/api/inventory/unit?limit=10000&sort=unitName&dir=asc&status=active"),
+      apiFetch("/api/finance/tax_rates"),
+      apiFetch("/api/inventory/location?limit=100&status=active"),
+      apiFetch("/api/inventory/machine-master?limit=100&status=active"),
+      apiFetch("/api/inventory/product-type?limit=10000&sort=ProductType&dir=asc&status=active"),
+    ]);
 
-    let cancelled = false;
+    const [
+      groupsData,
+      unitsData,
+      taxData,
+      locationsData,
+      machinesData,
+      itemConditionData,
+    ] = await Promise.all([
+      groupRes.json(),
+      unitRes.json(),
+      taxRes.json(),
+      locationRes.json(),
+      machineRes.json(),
+      itemConditionRes.json(),
+    ]);
 
-    const loadDropdowns = async () => {
-      try {
-        const [
-          groupRes,
-          unitRes,
-          taxRes,
-          locationRes,
-          machineRes,
-          itemConditionRes,
-        ] = await Promise.all([
-          apiFetch(
-            "/api/inventory/item-groups?limit=100&status=active",
-          ),
+    setItemGroups(groupsData.data || []);
+    setUnits(unitsData.data || []);
+    setTaxes(taxData.data || []);
 
-          apiFetch(
-            "/api/inventory/unit?limit=100",
-          ),
+    setLocations(
+      (locationsData.data || []).filter(
+        (location) => isTrue(location.status) && !location.deletedAt
+      )
+    );
 
-          apiFetch(
-            "/api/finance/tax_rates",
-          ),
+    setMachines(
+      (machinesData.data || []).filter(
+        (machine) => isTrue(machine.status) && !machine.deletedAt
+      )
+    );
 
-          apiFetch(
-            "/api/inventory/location?limit=100&status=active",
-          ),
-
-          apiFetch(
-            "/api/inventory/machine-master?limit=100&status=active",
-          ),
-
-          apiFetch(
-            "/api/inventory/product-type?limit=100&status=active",
-          ),
-        ]);
-
-        const [
-          groupsData,
-          unitsData,
-          taxData,
-          locationsData,
-          machinesData,
-          itemConditionData,
-        ] = await Promise.all([
-          groupRes.json(),
-          unitRes.json(),
-          taxRes.json(),
-          locationRes.json(),
-          machineRes.json(),
-          itemConditionRes.json(),
-        ]);
-
-        if (cancelled) return;
-
-        setItemGroups(groupsData.data || []);
-        setUnits(unitsData.data || []);
-        setTaxes(taxData.data || []);
-
-        setLocations(
-          (locationsData.data || []).filter(
-            (location) =>
-              isTrue(location.status) &&
-              !location.deletedAt,
-          ),
-        );
-
-        setMachines(
-          (machinesData.data || []).filter(
-            (machine) =>
-              isTrue(machine.status) &&
-              !machine.deletedAt,
-          ),
-        );
-
-        setItemCondition(
-          (itemConditionData.data || []).filter(
-            (item) =>
-              isTrue(item.status) &&
-              !item.deletedAt,
-          ),
-        );
-      } catch (error) {
-        if (!cancelled) {
-          console.error(
-            "LOAD ITEM DROPDOWNS ERROR:",
-            error,
-          );
-
-          showErrorToast(
-            "Failed to load dropdown data.",
-          );
-        }
-      }
-    };
-
-    loadDropdowns();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, showErrorToast]);
+    setItemCondition(
+      (itemConditionData.data || []).filter(
+        (item) => isTrue(item.status) && !item.deletedAt
+      )
+    );
+  }, []);
 
   // ====================================================
-  // LOAD ALL BRAND OPTIONS
+  // LOAD BRAND OPTIONS
+  // ====================================================
+
+  const loadBrandOptions = useCallback(async () => {
+    const response = await apiFetch(
+      "/api/inventory/brand_manufacturer?limit=10000&status=all"
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Failed to load brands.");
+    }
+
+    const apiBrands = Array.isArray(result.data) ? result.data : [];
+
+    setBrandOptions((previous) => {
+      const optionsMap = new Map();
+
+      previous.forEach((brand) => {
+        optionsMap.set(String(brand.id), brand);
+      });
+
+      apiBrands.forEach((brand) => {
+        if (brand?.id !== undefined && brand?.id !== null) {
+          optionsMap.set(String(brand.id), brand);
+        }
+      });
+
+      return Array.from(optionsMap.values());
+    });
+  }, []);
+
+  // ====================================================
+  // INITIAL DROPDOWN LOAD
   // ====================================================
 
   useEffect(() => {
@@ -521,60 +524,70 @@ export default function ItemMasterEditDialog({
 
     let cancelled = false;
 
-    const loadBrands = async () => {
-      try {
-        const response = await apiFetch(
-          "/api/inventory/brand_manufacturer?limit=10000&status=all"
-        );
+    const load = async () => {
+      const results = await Promise.allSettled([
+        loadStandardDropdowns(),
+        loadBrandOptions(),
+      ]);
 
-        const result = await response.json();
+      if (cancelled) return;
 
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "Failed to load brands."
-          );
+      results.forEach((result) => {
+        if (result.status === "rejected") {
+          console.error("ITEM MASTER DROPDOWN ERROR:", result.reason);
         }
+      });
 
-        if (cancelled) return;
-
-        const apiBrands = Array.isArray(result.data)
-          ? result.data
-          : [];
-
-        setBrandOptions((previous) => {
-          const optionsMap = new Map();
-
-          // Keep already-loaded selected brands.
-          previous.forEach((brand) => {
-            optionsMap.set(String(brand.id), brand);
-          });
-
-          // Add or update brands returned by the API.
-          apiBrands.forEach((brand) => {
-            if (brand?.id !== undefined && brand?.id !== null) {
-              optionsMap.set(String(brand.id), brand);
-            }
-          });
-
-          return Array.from(optionsMap.values());
-        });
-      } catch (error) {
-        if (!cancelled) {
-          console.error("LOAD BRANDS ERROR:", error);
-
-          showErrorToast(
-            error.message || "Failed to load brands."
-          );
-        }
+      if (results.some((result) => result.status === "rejected")) {
+        showErrorToast("Failed to load some dropdown data.");
       }
     };
 
-    loadBrands();
+    void load();
 
     return () => {
       cancelled = true;
     };
-  }, [open, showErrorToast]);
+  }, [open, loadStandardDropdowns, loadBrandOptions, showErrorToast]);
+
+  // ====================================================
+  // REFRESH ALL DROPDOWNS
+  // ====================================================
+
+  const refreshAllDropdowns = useCallback(async () => {
+    if (refreshing || loading) return;
+
+    setRefreshing(true);
+
+    try {
+      const results = await Promise.allSettled([
+        loadStandardDropdowns(),
+        loadBrandOptions(),
+      ]);
+
+      const failed = results.filter(
+        (result) => result.status === "rejected"
+      );
+
+      if (failed.length) {
+        console.error("REFRESH ITEM DROPDOWNS ERROR:", failed);
+
+        showErrorToast("Failed to refresh some dropdowns.");
+        return;
+      }
+
+      showSuccessToast("All dropdowns refreshed successfully.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [
+    refreshing,
+    loading,
+    loadStandardDropdowns,
+    loadBrandOptions,
+    showSuccessToast,
+    showErrorToast,
+  ]);
 
   // ====================================================
   // UPDATE FIELD
@@ -1002,7 +1015,24 @@ export default function ItemMasterEditDialog({
       <DialogContent className="mx-auto flex w-[calc(100%-2rem)] max-w-[700px] max-h-[90vh] flex-col gap-0  overflow-y-auto  px-4 sm:px-6 md:px-10 " variant="fullscreen">
 
         <DialogHeader>
-          <DialogTitle>Edit Item</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            Edit Item
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0"
+              disabled={loading || refreshing}
+              onClick={refreshAllDropdowns}
+              title="Refresh all dropdowns"
+              aria-label="Refresh all dropdowns"
+            >
+              <RiRefreshLine
+                className={`size-4 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </Button>
+          </DialogTitle>
 
           <DialogDescription>
             Update inventory item details.

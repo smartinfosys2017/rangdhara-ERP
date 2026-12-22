@@ -164,7 +164,7 @@ const CustomerDeleteDialog = ({
       ) {
         throw new Error(
           result?.message ||
-            'Failed to delete customer.'
+            'Failed to delete vendor.'
         );
       }
 
@@ -176,12 +176,12 @@ const CustomerDeleteDialog = ({
 
       showSuccessToast(
         result?.message ||
-          'Customer deleted successfully.'
+          'Vendor deleted successfully.'
       );
 
       /*
       |--------------------------------------------------------------------------
-      | Refresh Customer List
+      | Refresh Vendor List
       |--------------------------------------------------------------------------
       */
 
@@ -192,13 +192,13 @@ const CustomerDeleteDialog = ({
       }
     } catch (error) {
       console.error(
-        'DELETE CUSTOMER ERROR:',
+        'DELETE Vendor ERROR:',
         error
       );
 
       showErrorToast(
         error?.message ||
-          'Failed to delete customer.'
+          'Failed to delete vendor.'
       );
     } finally {
       setLoading(false);
@@ -221,23 +221,23 @@ const CustomerDeleteDialog = ({
       <DialogContent className="sm:max-w-[450px]">
         <DialogHeader>
           <DialogTitle>
-            Delete Customer
+            Delete Vendor
           </DialogTitle>
 
           <DialogDescription>
             Are you sure you want to
-            delete this customer? This
+            delete this vendor? This
             action cannot be undone.
           </DialogDescription>
         </DialogHeader>
 
         {/* =================================================
-            CUSTOMER INFORMATION
+            vendors INFORMATION
         ================================================= */}
 
         <div className="rounded-lg border bg-muted/30 p-4">
           <div className="text-sm text-muted-foreground">
-            Customer
+            Vendors
           </div>
 
           <div className="mt-1 font-semibold">
@@ -283,7 +283,7 @@ const CustomerDeleteDialog = ({
           >
             {loading
               ? 'Deleting...'
-              : 'Delete Customer'}
+              : 'Delete Vendor'}
           </Button>
         </DialogFooter>
       </DialogContent>

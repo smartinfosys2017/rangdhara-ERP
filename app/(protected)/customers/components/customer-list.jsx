@@ -184,7 +184,7 @@ function CustomerListToolbar({
           <div className="relative">
             <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search customers"
+              placeholder="Search vendors"
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}
               onKeyDown={(event) => {
@@ -273,7 +273,7 @@ function CustomerListToolbar({
               onClick={onAddCustomer}
             >
               <Plus />
-              Add Customer
+              Add Vendor
             </Button>
           )}
           <DataGridColumnVisibility
@@ -529,7 +529,7 @@ const CustomerList = () => {
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok || !result?.success) {
-        throw new Error(result?.message || "Failed to fetch customers.");
+        throw new Error(result?.message || "Failed to fetch vendors.");
       }
 
       return result;
@@ -669,7 +669,7 @@ const CustomerList = () => {
 
         await createCustomerNotification({
           action: "updated",
-          title: `Customer Marked ${nextActive ? "Active" : "Inactive"}`,
+          title: `Vendor Marked ${nextActive ? "Active" : "Inactive"}`,
           message: `${customerName} has been marked ${nextActive ? "active" : "inactive"}.`,
           customerId: customer.id,
           customerName,
@@ -678,7 +678,7 @@ const CustomerList = () => {
         await syncCustomers();
       } catch (error) {
         console.error("[CUSTOMER STATUS ERROR]", error);
-        toast.error(error?.message || "Failed to update customer status.");
+        toast.error(error?.message || "Failed to update vendor status.");
       }
     },
     [
@@ -695,12 +695,12 @@ const CustomerList = () => {
   const handleBulkStatus = useCallback(
     async (nextActive) => {
       if (!selectedIds.length || bulkLoading) {
-        toast.error("Select at least one customer.");
+        toast.error("Select at least one vendor.");
         return;
       }
 
       if (!(canManage || canEdit)) {
-        toast.error("You do not have permission to change customer status.");
+        toast.error("You do not have permission to change vendor status.");
         return;
       }
 
@@ -722,13 +722,13 @@ const CustomerList = () => {
 
         if (!response.ok || !result?.success) {
           throw new Error(
-            result?.message || "Failed to update selected customers.",
+            result?.message || "Failed to update selected vendors.",
           );
         }
 
         toast.success(
           result?.message ||
-          `${result.count ?? selectedIds.length} customer(s) marked ${nextActive ? "active" : "inactive"}.`,
+          `${result.count ?? selectedIds.length} vendor(s) marked ${nextActive ? "active" : "inactive"}.`,
         );
 
         setActiveDialogOpen(false);
@@ -739,17 +739,17 @@ const CustomerList = () => {
 
         await createCustomerNotification({
           action: "updated",
-          title: `Customers Marked ${nextActive ? "Active" : "Inactive"}`,
-          message: `${result.count ?? selectedIds.length} customer(s) marked ${nextActive ? "active" : "inactive"}.`,
+          title: `Vendors Marked ${nextActive ? "Active" : "Inactive"}`,
+          message: `${result.count ?? selectedIds.length} vendor(s) marked ${nextActive ? "active" : "inactive"}.`,
           customerId: null,
-          customerName: "Customers",
+          customerName: "Vendors",
         });
 
         await syncCustomers();
       } catch (error) {
-        console.error("[CUSTOMER BULK STATUS ERROR]", error);
+        console.error("[Vendors BULK STATUS ERROR]", error);
         toast.error(
-          error?.message || "Failed to update selected customers.",
+          error?.message || "Failed to update selected vendors.",
         );
       } finally {
         setBulkLoading(false);
@@ -768,12 +768,12 @@ const CustomerList = () => {
   // Bulk Delete
   const handleConfirmBulkDelete = useCallback(async () => {
     if (!selectedIds.length || bulkLoading) {
-      toast.error("Select at least one customer.");
+      toast.error("Select at least one vendor.");
       return;
     }
 
     if (!canDelete) {
-      toast.error("You do not have permission to delete customers.");
+      toast.error("You do not have permission to delete vendors.");
       return;
     }
 
@@ -794,13 +794,13 @@ const CustomerList = () => {
 
       if (!response.ok || !result?.success) {
         throw new Error(
-          result?.message || "Failed to delete selected customers.",
+          result?.message || "Failed to delete selected vendors.",
         );
       }
 
       toast.success(
         result?.message ||
-        `${result.count ?? selectedIds.length} customer(s) deleted.`,
+        `${result.count ?? selectedIds.length} vendor(s) deleted.`,
       );
 
       setBulkDeleteDialogOpen(false);
@@ -810,17 +810,17 @@ const CustomerList = () => {
 
       await createCustomerNotification({
         action: "deleted",
-        title: "Customers Deleted",
-        message: `${result.count ?? selectedIds.length} customer(s) have been deleted.`,
+        title: "Vendors Deleted",
+        message: `${result.count ?? selectedIds.length} vendor(s) have been deleted.`,
         customerId: null,
-        customerName: "Customers",
+        customerName: "Vendors",
       });
 
       await syncCustomers();
     } catch (error) {
-      console.error("[CUSTOMER BULK DELETE ERROR]", error);
+      console.error("[Vendors BULK DELETE ERROR]", error);
       toast.error(
-        error?.message || "Failed to delete selected customers.",
+        error?.message || "Failed to delete selected vendors.",
       );
     } finally {
       setBulkLoading(false);
@@ -912,7 +912,7 @@ const CustomerList = () => {
         id: "select",
         header: () => (
           <Checkbox
-            aria-label="Select all customers on this page"
+            aria-label="Select all vendors on this page"
             checked={allCurrentPageSelected}
             onClick={(event) => event.stopPropagation()}
             onCheckedChange={toggleCurrentPageSelection}
@@ -1071,7 +1071,7 @@ const CustomerList = () => {
         ),
 
         cell: ({ row }) =>
-          formatDate(row.original?.createdAt),
+          row.original?.createdAt ? formatDate(row.original.createdAt) : "-",
 
         size: 150,
         enableSorting: true,
@@ -1126,7 +1126,7 @@ const CustomerList = () => {
         ),
 
         cell: ({ row }) =>
-          formatDate(row.original?.updatedAt),
+          row.original?.updatedAt ? formatDate(row.original.updatedAt) : "-",
 
         size: 150,
         enableSorting: true,
@@ -1261,7 +1261,7 @@ const CustomerList = () => {
           <div>
             <h3 className="text-lg font-semibold">Access Denied</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              You do not have permission to view customers.
+              You do not have permission to view vendors.
             </p>
           </div>
         </CardHeader>

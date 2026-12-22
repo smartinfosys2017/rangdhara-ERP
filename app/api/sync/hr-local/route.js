@@ -50,6 +50,8 @@ const SYNC_MODELS = [
   { key: "holidays", model: "holiday", label: "Holiday", required: ["name", "fromDate", "toDate"], json: ["customFields"], },
   { key: "breakTimes", model: "breakTime", label: "Break Time", required: ["name", "fromTime", "toTime"], json: ["customFields"], },
   { key: "shifts", model: "shift", label: "Shift", required: ["name", "inTime", "outTime"], json: ["customFields"], },
+  { key: "payHeadTypes", model: "payHeadType", label: "PayHead Type", required: ["name"], json: ["customFields"] },
+  { key: "attendanceEntryTypes", model: "attendanceEntryType", label: "Attendance Entry Type", required: ["name"], json: ["customFields"] },
 ];
 
 const CHUNK_SIZE = 200;
@@ -148,7 +150,7 @@ function planDirection(cfg, srcIndex, tgtIndex, fail) {
       continue;
     }
 
-    if (s.updatedAt.getTime() <= new Date(t.updatedAt).getTime()) continue;
+    if (new Date(s.updatedAt).getTime() <= new Date(t.updatedAt).getTime()) continue;
 
     const kind = !softDelete
       ? "updated"

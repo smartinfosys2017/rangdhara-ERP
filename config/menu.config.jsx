@@ -408,6 +408,26 @@ export const MENU_SIDEBAR = [
             path: "/hr/department",
             permission: "department.list",
           },
+          {
+            title: "PayHead Type",
+            path: "/hr/payhead-type",
+            permission: "payhead-type.list",
+          },
+        ],
+      },
+      {
+        title: "Attendance",
+        children: [
+          {
+            title: "Entry Type",
+            path: "/hr/attendance-entry-type",
+            permission: "attendance-entry-type.list",
+          },
+          {
+            title: "Attendance Entry",
+            path: "/hr/employee-attendance-entry",
+            permission: "employee-attendance-entry.list",
+          },
         ],
       },
       {
@@ -1294,6 +1314,21 @@ export const MENU_SIDEBAR_COMPACT = [
         title: "Department",
         path: "/hr/department",
         permission: "department.list",
+      },
+      {
+        title: "Attendance",
+        children: [
+          {
+            title: "Entry Type",
+            path: "/hr/attendance-entry-type",
+            permission: "attendance-entry-type.list",
+          },
+          {
+            title: "Attendance Entry",
+            path: "/hr/employee-attendance-entry",
+            permission: "employee-attendance-entry.list",
+          },
+        ],
       },
     ],
     permission: "hr.list",

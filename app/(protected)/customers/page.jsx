@@ -6,8 +6,8 @@ import { Container } from "@/components/common/container";
 import CustomerList from "./components/customer-list";
 
 export const metadata = {
-  title: "Customers",
-  description: "Manage customers.",
+  title: "Vendors",
+  description: "Manage vendors.",
 };
 
 export default async function CustomersPage() {

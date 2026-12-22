@@ -97,6 +97,15 @@ const isTrue = (value) =>
   value === "1" ||
   String(value).toLowerCase() === "true";
 
+const sortOptionsAsc = (options, getLabel) =>
+  [...options].sort((a, b) =>
+    String(getLabel(a) || "").localeCompare(
+      String(getLabel(b) || ""),
+      undefined,
+      { sensitivity: "base", numeric: true },
+    ),
+  );
+
 const normalizeIds = (values = []) => [
   ...new Set(
     (Array.isArray(values) ? values : [])
@@ -371,19 +380,23 @@ export default function ProductionItemEditDialog({
       const groups = Array.isArray(json.data) ? json.data : [];
 
       // Production parent categories.
-      const productionParents = groups.filter(
-        (group) => isTrue(group.isProduction) && !group.parentId
+      const productionParents = sortOptionsAsc(
+        groups.filter(
+          (group) => isTrue(group.isProduction) && !group.parentId
+        ),
+        (group) => group.groupName || group.name,
       );
 
       const productionParentIds = new Set(
         productionParents.map((group) => String(group.id))
       );
 
-      // Include production parents and only their direct children.
-      // Display each production parent followed by its child categories.
       const filteredGroups = productionParents.flatMap((parent) => {
-        const childGroups = groups.filter(
-          (group) => String(group.parentId) === String(parent.id)
+        const childGroups = sortOptionsAsc(
+          groups.filter(
+            (group) => String(group.parentId) === String(parent.id)
+          ),
+          (group) => group.groupName || group.name,
         );
 
         return [parent, ...childGroups];
@@ -424,12 +437,14 @@ export default function ProductionItemEditDialog({
   const loadUnits = async () => {
     try {
       const res = await apiFetch(
-        "/api/inventory/unit?limit=100",
+        "/api/inventory/unit?limit=10000&sort=unitName&dir=asc&status=active",
       );
 
       const json = await res.json();
 
-      setUnits(json.data || []);
+      setUnits(
+        sortOptionsAsc(json.data || [], (unit) => unit.unitName)
+      );
     } catch (error) {
       console.error("LOAD UNITS ERROR", error);
     }
@@ -447,7 +462,12 @@ export default function ProductionItemEditDialog({
 
       const json = await res.json();
 
-      setTaxes(json.data || []);
+      setTaxes(
+        sortOptionsAsc(
+          json.data || [],
+          (tax) => tax.name || tax.taxName,
+        )
+      );
     } catch (error) {
       console.error("LOAD TAXES ERROR", error);
     }
@@ -466,11 +486,14 @@ export default function ProductionItemEditDialog({
       const json = await res.json();
 
       setLocations(
-        (json.data || []).filter(
-          (location) =>
-            location.status === true &&
-            !location.deletedAt,
-        ),
+        sortOptionsAsc(
+          (json.data || []).filter(
+            (location) =>
+              isTrue(location.status) &&
+              !location.deletedAt,
+          ),
+          (location) => location.locationName,
+        )
       );
     } catch (error) {
       console.error("LOAD LOCATIONS ERROR", error);
@@ -490,11 +513,15 @@ export default function ProductionItemEditDialog({
       const json = await res.json();
 
       setMachines(
-        (json.data || []).filter(
+        sortOptionsAsc(
+          (json.data || []).filter(
+            (machine) =>
+              isTrue(machine.status) &&
+              !machine.deletedAt,
+          ),
           (machine) =>
-            machine.status === true &&
-            !machine.deletedAt,
-        ),
+            `${machine.machineName || ""} - ${machine.machineNumber || ""}`,
+        )
       );
     } catch (error) {
       console.error("LOAD MACHINES ERROR", error);
@@ -508,17 +535,20 @@ export default function ProductionItemEditDialog({
   const loadItemCondition = async () => {
     try {
       const res = await apiFetch(
-        "/api/inventory/product-type?limit=100&status=active",
+        "/api/inventory/product-type?limit=10000&sort=ProductType&dir=asc&status=active",
       );
 
       const json = await res.json();
 
       setItemCondition(
-        (json.data || []).filter(
-          (item) =>
-            item.status === true &&
-            !item.deletedAt,
-        ),
+        sortOptionsAsc(
+          (json.data || []).filter(
+            (item) =>
+              isTrue(item.status) &&
+              !item.deletedAt,
+          ),
+          (item) => item.ProductType,
+        )
       );
     } catch (error) {
       console.error("LOAD ITEM CONDITION ERROR", error);
@@ -581,7 +611,9 @@ export default function ProductionItemEditDialog({
         new Map(records.map((brand) => [String(brand.id), brand])).values()
       );
 
-      setBrandOptions(uniqueRecords);
+      setBrandOptions(
+        sortOptionsAsc(uniqueRecords, getBrandLabel)
+      );
     } catch (error) {
       console.error("LOAD BRAND / MANUFACTURER ERROR:", error);
       showErrorToast(
@@ -738,7 +770,7 @@ export default function ProductionItemEditDialog({
           ),
 
           apiFetch(
-            "/api/inventory/unit?limit=100",
+            "/api/inventory/unit?limit=10000&sort=unitName&dir=asc&status=active",
           ),
 
           apiFetch(
@@ -754,7 +786,7 @@ export default function ProductionItemEditDialog({
           ),
 
           apiFetch(
-            "/api/inventory/product-type?limit=100&status=active",
+            "/api/inventory/product-type?limit=10000&sort=ProductType&dir=asc&status=active",
           ),
         ]);
 
@@ -781,17 +813,22 @@ export default function ProductionItemEditDialog({
           : [];
 
         // Get Production parent groups only.
-        const productionParents = groups.filter(
-          (group) =>
-            isTrue(group.isProduction) &&
-            !group.parentId
+        const productionParents = sortOptionsAsc(
+          groups.filter(
+            (group) =>
+              isTrue(group.isProduction) &&
+              !group.parentId
+          ),
+          (group) => group.groupName || group.name,
         );
 
-        // Display each Production parent followed by its direct children.
         const productionGroups = productionParents.flatMap((parent) => {
-          const childGroups = groups.filter(
-            (group) =>
-              String(group.parentId) === String(parent.id)
+          const childGroups = sortOptionsAsc(
+            groups.filter(
+              (group) =>
+                String(group.parentId) === String(parent.id)
+            ),
+            (group) => group.groupName || group.name,
           );
 
           return [parent, ...childGroups];
@@ -799,31 +836,50 @@ export default function ProductionItemEditDialog({
 
         setItemGroups(productionGroups);
         setItemGroupsReady(true);
-        setUnits(unitsData.data || []);
-        setTaxes(taxData.data || []);
+
+        setUnits(
+          sortOptionsAsc(unitsData.data || [], (unit) => unit.unitName)
+        );
+
+        setTaxes(
+          sortOptionsAsc(
+            taxData.data || [],
+            (tax) => tax.name || tax.taxName,
+          )
+        );
 
         setLocations(
-          (locationsData.data || []).filter(
-            (location) =>
-              isTrue(location.status) &&
-              !location.deletedAt,
-          ),
+          sortOptionsAsc(
+            (locationsData.data || []).filter(
+              (location) =>
+                isTrue(location.status) &&
+                !location.deletedAt,
+            ),
+            (location) => location.locationName,
+          )
         );
 
         setMachines(
-          (machinesData.data || []).filter(
+          sortOptionsAsc(
+            (machinesData.data || []).filter(
+              (machine) =>
+                isTrue(machine.status) &&
+                !machine.deletedAt,
+            ),
             (machine) =>
-              isTrue(machine.status) &&
-              !machine.deletedAt,
-          ),
+              `${machine.machineName || ""} - ${machine.machineNumber || ""}`,
+          )
         );
 
         setItemCondition(
-          (itemConditionData.data || []).filter(
-            (item) =>
-              isTrue(item.status) &&
-              !item.deletedAt,
-          ),
+          sortOptionsAsc(
+            (itemConditionData.data || []).filter(
+              (item) =>
+                isTrue(item.status) &&
+                !item.deletedAt,
+            ),
+            (item) => item.ProductType,
+          )
         );
       } catch (error) {
         if (!cancelled) {
@@ -1773,15 +1829,15 @@ export default function ProductionItemEditDialog({
               <SelectSearch
                 options={[
                   { value: "none", label: "No Tax" },
-                  ...taxes
-                    .filter(
-                      (tax) =>
-                        String(tax.id) !== String(form.Tax2),
-                    )
-                    .map((tax) => ({
-                      value: String(tax.id),
-                      label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
-                    })),
+                  ...sortOptionsAsc(
+                    taxes.filter(
+                      (tax) => String(tax.id) !== String(form.Tax1)
+                    ),
+                    (tax) => tax.name || tax.taxName,
+                  ).map((tax) => ({
+                    value: String(tax.id),
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === "Percent" ? " %" : ""})`,
+                  }))
                 ]}
                 value={form.Tax1 || "none"}
                 onValueChange={(value) =>
@@ -1805,15 +1861,15 @@ export default function ProductionItemEditDialog({
               <SelectSearch
                 options={[
                   { value: "none", label: "No Tax" },
-                  ...taxes
-                    .filter(
-                      (tax) =>
-                        String(tax.id) !== String(form.Tax1),
-                    )
-                    .map((tax) => ({
-                      value: String(tax.id),
-                      label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
-                    })),
+                  ...sortOptionsAsc(
+                    taxes.filter(
+                      (tax) => String(tax.id) !== String(form.Tax2)
+                    ),
+                    (tax) => tax.name || tax.taxName,
+                  ).map((tax) => ({
+                    value: String(tax.id),
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === "Percent" ? " %" : ""})`,
+                  }))
                 ]}
                 value={form.Tax2 || "none"}
                 onValueChange={(value) =>

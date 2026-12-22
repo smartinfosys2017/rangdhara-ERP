@@ -18,7 +18,6 @@ import {
 } from '@/components/common/toolbar';
 import {
   RiCheckboxCircleFill,
-  RiErrorWarningFill,
 } from "@remixicon/react";
 
 import {
@@ -37,25 +36,6 @@ const showSuccessToast = (message) => {
       <Alert variant="mono" icon="success">
         <AlertIcon>
           <RiCheckboxCircleFill />
-        </AlertIcon>
-        <AlertTitle>{message}</AlertTitle>
-      </Alert>
-    ),
-    { position: "top-center" },
-  );
-};
-
-const showErrorToast = (message) => {
-  toast.custom(
-    (t) => (
-      <Alert
-        variant="mono"
-        icon="destructive"
-        close={true}
-        onClose={() => toast.dismiss(t)}
-      >
-        <AlertIcon>
-          <RiErrorWarningFill />
         </AlertIcon>
         <AlertTitle>{message}</AlertTitle>
       </Alert>
@@ -137,7 +117,7 @@ export default function EditCustomerPage() {
         <Toolbar>
           <ToolbarHeading>
             <ToolbarTitle>
-              {customer?.company ? `Edit Customer - ${customer.company}` : 'Edit Customer'}
+              {customer?.company ? `Edit Vendor - ${customer.company}` : 'Edit Vendor'}
             </ToolbarTitle>
           </ToolbarHeading>
           <ToolbarActions>
@@ -156,7 +136,7 @@ export default function EditCustomerPage() {
           <Card>
             <CardContent className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
               <LoaderCircle className="size-5 animate-spin" />
-              Loading customer details...
+              Loading vendor details...
             </CardContent>
           </Card>
         ) : error ? (
@@ -164,7 +144,7 @@ export default function EditCustomerPage() {
             <CardContent className="flex flex-col items-center justify-center gap-4 py-12 text-center">
               <p className="text-sm text-destructive">{error}</p>
               <Button variant="outline" asChild>
-                <Link href="/customers">Back to Customers</Link>
+                <Link href="/customers">Back to Vendors</Link>
               </Button>
             </CardContent>
           </Card>

@@ -17,7 +17,6 @@ import {
 } from '@/components/common/toolbar';
 import {
   RiCheckboxCircleFill,
-  RiErrorWarningFill,
 } from "@remixicon/react";
 
 import {
@@ -43,25 +42,6 @@ const showSuccessToast = (message) => {
     { position: "top-center" },
   );
 };
-
-const showErrorToast = (message) => {
-  toast.custom(
-    (t) => (
-      <Alert
-        variant="mono"
-        icon="destructive"
-        close={true}
-        onClose={() => toast.dismiss(t)}
-      >
-        <AlertIcon>
-          <RiErrorWarningFill />
-        </AlertIcon>
-        <AlertTitle>{message}</AlertTitle>
-      </Alert>
-    ),
-    { position: "top-center" },
-  );
-};
 export default function AddCustomerPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -75,10 +55,10 @@ export default function AddCustomerPage() {
     const result = await res.json().catch(() => ({}));
 
     if (!res.ok || !result?.success) {
-      throw new Error(result?.message || 'Failed to save customer');
+      throw new Error(result?.message || 'Failed to save vendor');
     }
 
-    showSuccessToast(result?.message || 'Customer created successfully.');
+    showSuccessToast(result?.message || 'Vendor created successfully.');
     await queryClient.invalidateQueries({ queryKey: ['customers'] });
     router.push('/customers');
   };
@@ -88,7 +68,7 @@ export default function AddCustomerPage() {
       <Container>
         <Toolbar>
           <ToolbarHeading>
-            <ToolbarTitle>Add Customer</ToolbarTitle>
+            <ToolbarTitle>Add Vendor</ToolbarTitle>
           </ToolbarHeading>
           <ToolbarActions>
             <Button variant="outline" asChild>

@@ -92,14 +92,15 @@ const CompanyBasic = () => {
           <Input type="text" placeholder="Registered company name" {...bind('company')} />
         </FormRow>
 
-        <FormRow label="Role" required error={errors.roleId}>
-          <SelectSearch
-            value={values.roleId}
-            onValueChange={(v) => setField('roleId', v)}
+        <FormRow label="Role" required error={errors.roleIds}>
+          <MultiSelect
+            value={values.roleIds || []}
+            onValueChange={(v) => setField('roleIds', v)}
             options={roleOptions}
             disabled={loading && roleOptions.length === 0}
-            placeholder={loading && roleOptions.length === 0 ? 'Loading roles...' : 'Select role'}
+            placeholder={loading && roleOptions.length === 0 ? 'Loading roles...' : 'Select roles'}
             searchPlaceholder="Search roles..."
+            showSelectedBelow
           />
         </FormRow>
 
@@ -111,6 +112,7 @@ const CompanyBasic = () => {
               onValueChange={(v) => setField('groups', v)}
               placeholder="Select customer groups"
               searchPlaceholder="Search customer groups..."
+              showSelectedBelow
             />
           </FormRow>
         )}
@@ -125,13 +127,17 @@ const CompanyBasic = () => {
           />
         </FormRow>
 
-        <FormRow label="Customer Source">
+        <FormRow label="Sources">
           <SelectSearch
             value={values.source}
             onValueChange={(v) => setField('source', v)}
             options={sourceOptions}
-            placeholder="Select source"
+            disabled={loading && sourceOptions.length === 0}
+            placeholder={
+              loading && sourceOptions.length === 0 ? 'Loading sources...' : 'Select source'
+            }
             searchPlaceholder="Search source..."
+            emptyMessage="No sources found."
           />
         </FormRow>
 

@@ -91,6 +91,20 @@ function endOfDateExclusive(value, fieldName) {
     return parseDate(nextDateString, fieldName);
 }
 
+function parseUserIdFilter(value) {
+    const list = Array.isArray(value)
+        ? value
+        : String(value ?? "").split(",");
+
+    return [
+        ...new Set(
+            list
+                .map((item) => String(item).trim())
+                .filter((item) => item && item !== "all"),
+        ),
+    ];
+}
+
 function normalizeRecipients(input) {
     const list = Array.isArray(input)
         ? input
@@ -272,8 +286,8 @@ export async function POST(request) {
             filters?.enableNameInTicketSection ?? "",
         ).trim();
 
-        const createdBy = String(filters?.createdBy ?? "").trim();
-        const updatedBy = String(filters?.updatedBy ?? "").trim();
+        const createdBy = parseUserIdFilter(filters?.createdBy);
+        const updatedBy = parseUserIdFilter(filters?.updatedBy);
 
         const createdFrom = parseDate(
             filters?.createdFrom,
@@ -430,13 +444,17 @@ export async function POST(request) {
         }
 
         // Created By filter
-        if (createdBy) {
-            where.createby = createdBy;
+        if (createdBy.length === 1) {
+            where.createby = createdBy[0];
+        } else if (createdBy.length > 1) {
+            where.createby = { in: createdBy };
         }
 
         // Updated By filter
-        if (updatedBy) {
-            where.updateby = updatedBy;
+        if (updatedBy.length === 1) {
+            where.updateby = updatedBy[0];
+        } else if (updatedBy.length > 1) {
+            where.updateby = { in: updatedBy };
         }
 
         // Created Date filter
