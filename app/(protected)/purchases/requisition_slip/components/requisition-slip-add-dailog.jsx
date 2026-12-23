@@ -137,7 +137,7 @@ export default function RequisitionSlipAddDialog({
     } else {
       for (let i = 0; i < form.items.length; i += 1) {
         const row = form.items[i];
-        if (!row.itemGroupId) {
+        if (!row.itemGroupId && !(row.itemGroupIds && row.itemGroupIds.length > 0)) {
           nextErrors.items = `Item #${i + 1}: Select an Item Group.`;
           break;
         }

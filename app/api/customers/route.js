@@ -814,6 +814,9 @@ function normalizeCustomerPayload(body) {
           whatsappFull:
             item.whatsappFull || (whatsapp ? `${whatsappCountryCode}${whatsapp}` : null),
           isChatAccount: Boolean(item.isChatAccount),
+          roleIds: Array.isArray(item.roleIds)
+            ? [...new Set(item.roleIds.map(String).filter(Boolean))]
+            : [],
           userId: item.userId ? String(item.userId).trim() : null,
           loginAccount: {
             enabled: Boolean(rawItemAcc.create),
@@ -1067,7 +1070,7 @@ function normalizeCustomerPayload(body) {
 
 async function syncAdditionalContactUsers(
   tx,
-  { additionalContacts = [], resolvedRoleId, customerCompany, isActive, fallbackCountry }
+  { additionalContacts = [], resolvedRoleId, customerCompany, isActive, fallbackCountry, entityType = "customer" }
 ) {
   const existingUserIds = [
     ...new Set(additionalContacts.map((c) => c?.userId).filter(Boolean)),
@@ -1083,6 +1086,10 @@ async function syncAdditionalContactUsers(
     const { _account, ...rest } = contact;
     const contactEmail = _account?.loginEmail || (rest.email ? String(rest.email).trim().toLowerCase() : "");
     const userCountry = rest.country || fallbackCountry || null;
+    const contactRoleIds = Array.isArray(rest.roleIds)
+      ? [...new Set(rest.roleIds.map(String).filter(Boolean))]
+      : [];
+    const effectiveRoleId = contactRoleIds[0] || resolvedRoleId;
     let linkedUserId = rest.userId || null;
 
     if (linkedUserId) {
@@ -1090,6 +1097,12 @@ async function syncAdditionalContactUsers(
       if (existingUser) {
         const nextEmail = contactEmail || existingUser.email;
         const emailChanged = existingUser.email.toLowerCase() !== nextEmail.toLowerCase();
+        const prevUserMeta =
+          existingUser.customFields &&
+          typeof existingUser.customFields === "object" &&
+          !Array.isArray(existingUser.customFields)
+            ? existingUser.customFields
+            : {};
         await tx.user.update({
           where: { id: existingUser.id },
           data: {
@@ -1098,7 +1111,13 @@ async function syncAdditionalContactUsers(
             lastName: rest.lastName || existingUser.lastName,
             email: nextEmail,
             country: userCountry,
-            ...(resolvedRoleId ? { roleId: resolvedRoleId } : {}),
+            ...(effectiveRoleId ? { roleId: effectiveRoleId } : {}),
+            customFields: {
+              ...prevUserMeta,
+              companyName: customerCompany,
+              entityType,
+              contactRoleIds,
+            },
             ...(_account?.create && _account?.password
               ? { password: await bcrypt.hash(String(_account.password), 12) }
               : {}),
@@ -1111,7 +1130,7 @@ async function syncAdditionalContactUsers(
       }
     }
 
-    if (!linkedUserId && _account?.create && contactEmail && resolvedRoleId) {
+    if (!linkedUserId && _account?.create && contactEmail && effectiveRoleId) {
       const rawPassword = _account.password ? String(_account.password) : "demo123";
       const createdUser = await tx.user.create({
         data: {
@@ -1121,7 +1140,12 @@ async function syncAdditionalContactUsers(
           firstName: rest.firstName || null,
           lastName: rest.lastName || null,
           country: userCountry,
-          roleId: resolvedRoleId,
+          roleId: effectiveRoleId,
+          customFields: {
+            companyName: customerCompany,
+            entityType,
+            contactRoleIds,
+          },
           status: isActive ? "ACTIVE" : "INACTIVE",
           emailVerifiedAt: new Date(),
         },
@@ -1132,6 +1156,7 @@ async function syncAdditionalContactUsers(
 
     cleaned.push({
       ...rest,
+      roleIds: contactRoleIds,
       userId: linkedUserId,
     });
   }
@@ -1421,12 +1446,22 @@ export async function POST(request) {
       normalizeCustomFields(customFields),
     );
 
+    const requestedEntityType =
+      String(body?.entityType || body?.customer?.entityType || "customer").toLowerCase() === "vendor"
+        ? "vendor"
+        : "customer";
+
     if (profileData) {
       finalCustomFields._customerProfile = {
         ...profileData,
+        entityType: requestedEntityType,
         additionalContacts: (profileData.additionalContacts || []).map(
           ({ _account, ...clean }) => clean
         ),
+      };
+    } else {
+      finalCustomFields._customerProfile = {
+        entityType: requestedEntityType,
       };
     }
 
@@ -1440,6 +1475,11 @@ export async function POST(request) {
       const currentUser = await getAuthenticatedUser();
       const currentUserId = currentUser?.id ? String(currentUser.id) : null;
       let user = null;
+
+      const primaryContactRoleIds = Array.isArray(profileData?.contact?.roleIds)
+        ? [...new Set(profileData.contact.roleIds.map(String).filter(Boolean))]
+        : [];
+      const primaryUserRoleId = primaryContactRoleIds[0] || resolvedRoleId;
 
       if (loginEmail) {
         const rawPassword =
@@ -1456,7 +1496,12 @@ export async function POST(request) {
             firstName: profileData?.contact?.firstName || null,
             lastName: profileData?.contact?.lastName || null,
             country: userCountry,
-            roleId: resolvedRoleId,
+            roleId: primaryUserRoleId,
+            customFields: {
+              companyName: customerCompany,
+              entityType: requestedEntityType,
+              contactRoleIds: primaryContactRoleIds,
+            },
             password: await bcrypt.hash(rawPassword, 12),
             status: isActive ? "ACTIVE" : "INACTIVE",
             emailVerifiedAt: new Date(),
@@ -1481,6 +1526,7 @@ export async function POST(request) {
           customerCompany,
           isActive,
           fallbackCountry: country || null,
+          entityType: requestedEntityType,
         });
         finalCustomFields._customerProfile = {
           ...(finalCustomFields._customerProfile || {}),
@@ -1684,6 +1730,13 @@ export async function GET(request) {
 
     const query = searchParams.get("query")?.trim() || "";
     const status = (searchParams.get("status") || "all").trim().toLowerCase();
+    const createdFrom = searchParams.get("createdFrom")?.trim() || "";
+    const createdTo = searchParams.get("createdTo")?.trim() || "";
+    const updatedFrom = searchParams.get("updatedFrom")?.trim() || "";
+    const updatedTo = searchParams.get("updatedTo")?.trim() || "";
+    const createdBy = searchParams.get("createdBy")?.trim() || "";
+    const updatedBy = searchParams.get("updatedBy")?.trim() || "";
+    const entityTypeParam = searchParams.get("entityType")?.trim().toLowerCase() || "";
 
     /*
     |--------------------------------------------------------------------------
@@ -2022,14 +2075,81 @@ export async function GET(request) {
       }
     }
 
-    const where = {
-      ...(query ? { OR: searchConditions } : {}),
-      ...(status === "active"
-        ? { active: true }
-        : status === "inactive"
-          ? { active: false }
-          : {}),
-    };
+    const conditions = [];
+
+    if (query) {
+      conditions.push({ OR: searchConditions });
+    }
+
+    if (status === "active") {
+      conditions.push({ active: true });
+    } else if (status === "inactive") {
+      conditions.push({ active: false });
+    }
+
+    if (createdFrom || createdTo) {
+      const createdAt = {};
+      if (createdFrom) {
+        const d = new Date(createdFrom);
+        if (!Number.isNaN(d.getTime())) createdAt.gte = d;
+      }
+      if (createdTo) {
+        const d = new Date(createdTo);
+        if (!Number.isNaN(d.getTime())) {
+          d.setDate(d.getDate() + 1);
+          createdAt.lt = d;
+        }
+      }
+      if (Object.keys(createdAt).length > 0) {
+        conditions.push({ createdAt });
+      }
+    }
+
+    if (updatedFrom || updatedTo) {
+      const updatedAt = {};
+      if (updatedFrom) {
+        const d = new Date(updatedFrom);
+        if (!Number.isNaN(d.getTime())) updatedAt.gte = d;
+      }
+      if (updatedTo) {
+        const d = new Date(updatedTo);
+        if (!Number.isNaN(d.getTime())) {
+          d.setDate(d.getDate() + 1);
+          updatedAt.lt = d;
+        }
+      }
+      if (Object.keys(updatedAt).length > 0) {
+        conditions.push({ updatedAt });
+      }
+    }
+
+    if (createdBy && createdBy !== "all") {
+      conditions.push({ createby: createdBy });
+    }
+
+    if (updatedBy && updatedBy !== "all") {
+      conditions.push({ updateby: updatedBy });
+    }
+
+    if (entityTypeParam === "vendor") {
+      conditions.push({
+        customFields: {
+          path: ["_customerProfile", "entityType"],
+          equals: "vendor",
+        },
+      });
+    } else if (entityTypeParam === "customer") {
+      conditions.push({
+        NOT: {
+          customFields: {
+            path: ["_customerProfile", "entityType"],
+            equals: "vendor",
+          },
+        },
+      });
+    }
+
+    const where = conditions.length > 0 ? { AND: conditions } : {};
 
     /*
     |--------------------------------------------------------------------------
@@ -2685,11 +2805,42 @@ export async function PUT(request) {
         });
       }
 
+      const existingProfile =
+        existing.customFields &&
+        typeof existing.customFields === "object" &&
+        !Array.isArray(existing.customFields)
+          ? existing.customFields._customerProfile
+          : null;
+      const resolvedEntityType =
+        String(
+          body?.entityType ||
+            body?.customer?.entityType ||
+            existingProfile?.entityType ||
+            "customer",
+        ).toLowerCase() === "vendor"
+          ? "vendor"
+          : "customer";
+      const primaryContactRoleIds = Array.isArray(profileData?.contact?.roleIds)
+        ? [...new Set(profileData.contact.roleIds.map(String).filter(Boolean))]
+        : [];
+      const primaryUserRoleId = primaryContactRoleIds[0] || resolvedRoleId;
+
+      finalCustomFields._customerProfile = {
+        ...(finalCustomFields._customerProfile || {}),
+        entityType: resolvedEntityType,
+      };
+
       if (user) {
         const nextEmail = loginEmail || user.email;
         const emailChanged =
           user.email.toLowerCase() !== nextEmail.toLowerCase();
         const userCountry = profileData?.contact?.country || country || null;
+        const prevUserMeta =
+          user.customFields &&
+          typeof user.customFields === "object" &&
+          !Array.isArray(user.customFields)
+            ? user.customFields
+            : {};
 
         user = await tx.user.update({
           where: {
@@ -2702,7 +2853,15 @@ export async function PUT(request) {
             lastName: profileData?.contact?.lastName ?? user.lastName,
             email: nextEmail,
             country: userCountry,
-            ...(resolvedRoleId && roleId ? { roleId: resolvedRoleId } : {}),
+            ...(primaryUserRoleId && (primaryContactRoleIds.length > 0 || roleId)
+              ? { roleId: primaryUserRoleId }
+              : {}),
+            customFields: {
+              ...prevUserMeta,
+              companyName: customerCompany,
+              entityType: resolvedEntityType,
+              contactRoleIds: primaryContactRoleIds,
+            },
             ...(account?.create && account?.password
               ? { password: await bcrypt.hash(String(account.password), 12) }
               : {}),
@@ -2722,7 +2881,7 @@ export async function PUT(request) {
             emailVerifiedAt: true,
           },
         });
-      } else if (loginEmail && resolvedRoleId) {
+      } else if (loginEmail && primaryUserRoleId) {
         const rawPassword =
           account?.create && account?.password
             ? String(account.password)
@@ -2737,7 +2896,12 @@ export async function PUT(request) {
             firstName: profileData?.contact?.firstName || null,
             lastName: profileData?.contact?.lastName || null,
             country: userCountry,
-            roleId: resolvedRoleId,
+            roleId: primaryUserRoleId,
+            customFields: {
+              companyName: customerCompany,
+              entityType: resolvedEntityType,
+              contactRoleIds: primaryContactRoleIds,
+            },
             status: isActive ? "ACTIVE" : "INACTIVE",
             emailVerifiedAt: new Date(),
           },
@@ -2763,6 +2927,7 @@ export async function PUT(request) {
           customerCompany,
           isActive,
           fallbackCountry: country || null,
+          entityType: resolvedEntityType,
         });
         finalCustomFields._customerProfile = {
           ...(finalCustomFields._customerProfile || {}),

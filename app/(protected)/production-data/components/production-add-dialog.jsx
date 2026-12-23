@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SelectSearch } from "@/components/ui/select-search";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { RiCheckboxCircleFill, RiErrorWarningFill } from "@remixicon/react";
 import { Alert, AlertIcon, AlertTitle } from "@/components/ui/alert";
@@ -132,17 +133,18 @@ const getItemUnitLabel = (item, units = []) => {
         item?.Unit ||
         null;
 
-    const unitName = unit?.unitName || item?.unitName || item?.UnitName || "";
-
-    const abbreviation =
-        unit?.abbreviation ||
-        item?.unitAbbreviation ||
-        item?.abbreviation ||
-        "";
-
-    if (unitName && abbreviation) return `(${abbreviation})`;
-
-    return unitName || abbreviation || "";
+    return {
+        unitName:
+            unit?.unitName ||
+            item?.unitName ||
+            item?.UnitName ||
+            "",
+        abbreviation:
+            unit?.abbreviation ||
+            item?.unitAbbreviation ||
+            item?.abbreviation ||
+            "",
+    };
 };
 
 const fetchJson = async (url, key, signal) => {
@@ -562,7 +564,7 @@ export default function ProductionAddDialog({
     // Unit label is shown only after an item is selected.
     const unitLabel = selectedItem
         ? getItemUnitLabel(selectedItem, units)
-        : "";
+        : { unitName: "", abbreviation: "" };
 
     const displayUnits = useMemo(() => {
         const displayUnitIds = Array.isArray(selectedItem?.DisplayUnitids)
@@ -1051,6 +1053,23 @@ export default function ProductionAddDialog({
                                 disabled={loadingDropdowns}
                             />
 
+                            {form.departmentIds.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                    {departmentOptions
+                                        .filter((option) =>
+                                            form.departmentIds.includes(option.value)
+                                        )
+                                        .map((option) => (
+                                            <span
+                                                key={option.value}
+                                                className="rounded-md border bg-muted px-2 py-1 text-xs"
+                                            >
+                                                {option.label}
+                                            </span>
+                                        ))}
+                                </div>
+                            )}
+
                             {errors.departmentIds && (
                                 <p className="text-xs text-destructive">
                                     {errors.departmentIds}
@@ -1085,6 +1104,23 @@ export default function ProductionAddDialog({
                                 }
                             />
 
+                            {form.staffIds.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                    {staffOptions
+                                        .filter((option) =>
+                                            form.staffIds.includes(option.value)
+                                        )
+                                        .map((option) => (
+                                            <span
+                                                key={option.value}
+                                                className="rounded-md border bg-muted px-2 py-1 text-xs"
+                                            >
+                                                {option.label}
+                                            </span>
+                                        ))}
+                                </div>
+                            )}
+
                             {errors.staffIds && (
                                 <p className="text-xs text-destructive">
                                     {errors.staffIds}
@@ -1102,7 +1138,10 @@ export default function ProductionAddDialog({
                                 {/* PRIMARY QUANTITY */}
                                 <div>
                                     <label className="mb-2 block text-sm font-medium">
-                                        Quantity{" "}
+                                        {selectedItem ? capitalizeWords(unitLabel.unitName) : "Quantity"}{" "}
+                                        <Badge variant="secondary">
+                                            Primary
+                                        </Badge>
                                         <span className="text-destructive">*</span>
                                     </label>
 
@@ -1122,7 +1161,7 @@ export default function ProductionAddDialog({
 
                                         {unitLabel && (
                                             <span className="pointer-events-none absolute right-3 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground">
-                                                {unitLabel}
+                                                {unitLabel.abbreviation}
                                             </span>
                                         )}
                                     </div>
@@ -1137,11 +1176,13 @@ export default function ProductionAddDialog({
                                 {/* OPTIONAL DISPLAY QUANTITIES */}
                                 {displayUnits.map((unit) => {
                                     const unitLabel = getDisplayUnitLabel(unit);
-
                                     return (
                                         <div key={unit.id}>
                                             <label className="mb-2 block text-sm font-medium">
-                                                Display Quantity
+                                                {capitalizeWords(unit?.unitName)}{" "}
+                                                <Badge variant="secondary">
+                                                    Display
+                                                </Badge>
                                             </label>
 
                                             <div className="relative">
@@ -1164,7 +1205,7 @@ export default function ProductionAddDialog({
 
                                                 {unitLabel && (
                                                     <span className="pointer-events-none absolute right-3 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground">
-                                                        {unitLabel}
+                                                        {unit?.abbreviation}
                                                     </span>
                                                 )}
                                             </div>

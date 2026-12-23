@@ -9,7 +9,8 @@ import {
     getDocumentUploadUrl,
     getDocumentUploadFileName,
     buildDocumentRelativePath,
-} from "@/lib/document-files";
+} from "@/lib/document/document-files";
+import { validateReminder, saveReminder } from "@/lib/document/document-reminder";
 
 const UPLOAD_DIR = path.join(
     process.cwd(),
@@ -283,12 +284,6 @@ const validateDocumentNumber = (documentNumber) => {
     }
 };
 
-// const validateIssueDate = (issueDate) => {
-//     if (!issueDate) {
-//         throw httpError("Issue Date is required.");
-//     }
-// };
-
 // Valid Until cannot be earlier than Issue Date.
 const validateDocumentDates = (issueDate, validUntil) => {
     if (
@@ -300,12 +295,20 @@ const validateDocumentDates = (issueDate, validUntil) => {
     }
 };
 
+// undefined = the form did not send a reminder, so leave the saved one alone
+const checkReminder = (reminder, validUntil, isLifetime) => {
+    if (reminder === undefined) return;
+
+    const errors = validateReminder(reminder, {
+        validUntil: validUntil ? validUntil.toISOString().slice(0, 10) : "",
+        isLifetime,
+    });
+    const [message] = Object.values(errors);
+    if (message) throw httpError(message);
+};
+
 /*
  * Renewal rule:
- *  - Valid Until of a new version cannot be earlier than the previous
- *    version's Valid Until.
- *  - A lifetime version can only be followed by another lifetime version.
- *  - Moving to lifetime is always allowed.
  */
 const validateAgainstPreviousVersions = (previousVersions, next) => {
     if (!previousVersions.length) return;
@@ -671,6 +674,7 @@ const CURRENT_VERSION_INCLUDE = {
             deletedAt: null,
         },
         take: 1,
+        include: { reminder: true },
     },
     _count: {
         select: {
@@ -812,7 +816,7 @@ const formatDocument = (document, lookups = {}) => {
 
         tags: normalizeArray(document.tags),
         customFields: document.customFields || {},
-
+        reminder: currentVersion?.reminder?.deletedAt ? null : currentVersion?.reminder || null,
         createdByName:
             userNames[String(document.createby)] || document.createby || "",
         updatedByName:
@@ -860,6 +864,7 @@ const getDocumentVersions = async (searchParams) => {
             deletedAt: null,
         },
         orderBy: { versionNumber: "desc" },
+        include: { reminder: true },
     });
 
     const userNames = await getUserNames(
@@ -1122,6 +1127,7 @@ const handleAddVersion = async (request, body, files) => {
             : parseDate(body.validUntil, "Valid Until");
 
         validateDocumentDates(issueDate, validUntil);
+        checkReminder(body.reminder, validUntil, isLifetime);
 
         const parent = await prisma.document.findFirst({
             where: { id: documentId, isCategory: false, deletedAt: null },
@@ -1183,7 +1189,7 @@ const handleAddVersion = async (request, body, files) => {
                 },
             });
 
-            await tx.documentVersion.create({
+            const created = await tx.documentVersion.create({
                 data: {
                     documentId,
                     versionNumber: (aggregate._max.versionNumber || 0) + 1,
@@ -1198,6 +1204,10 @@ const handleAddVersion = async (request, body, files) => {
                     createby: userId,
                 },
             });
+
+            if (body.reminder !== undefined) {
+                await saveReminder(tx, created.id, body.reminder, { isLifetime }, userId);
+            }
 
             await tx.document.update({
                 where: { id: documentId },
@@ -1303,6 +1313,7 @@ export async function POST(request) {
             : parseDate(body.validUntil, "Valid Until");
 
         validateDocumentDates(issueDate, validUntil);
+        checkReminder(body.reminder, validUntil, isLifetime);
 
         const status = normalizeBoolean(body.status, true);
         const isDefault = normalizeBoolean(body.isDefault, false);
@@ -1330,7 +1341,7 @@ export async function POST(request) {
                 });
             }
 
-            return tx.document.create({
+            const created = await tx.document.create({
                 data: {
                     isCategory: false,
                     documentTitle,
@@ -1360,6 +1371,12 @@ export async function POST(request) {
                 },
                 include: CURRENT_VERSION_INCLUDE,
             });
+
+            if (body.reminder !== undefined) {
+                await saveReminder(tx, created.versions[0].id, body.reminder, { isLifetime }, userId);
+            }
+            return created;
+
         });
 
         uploaded = [];
@@ -1418,6 +1435,7 @@ const handleEditVersion = async (body, files) => {
             : parseDate(body.validUntil, "Valid Until");
 
         validateDocumentDates(issueDate, validUntil);
+        checkReminder(body.reminder, validUntil, isLifetime);
 
         const versionDescription =
             normalizeString(body.documentDescription) || null;
@@ -1488,6 +1506,10 @@ const handleEditVersion = async (body, files) => {
                 },
             });
 
+            if (body.reminder !== undefined) {
+                await saveReminder(tx, versionId, body.reminder, { isLifetime }, userId);
+            }
+
             return updated;
         });
 
@@ -1516,6 +1538,22 @@ const handleEditVersion = async (body, files) => {
 /* PUT: EDIT DOCUMENT (CORRECTS THE CURRENT VERSION IN PLACE)                 */
 /* Renewals must use POST { action: "addVersion" }.                           */
 /* -------------------------------------------------------------------------- */
+const handleSaveReminder = async ({ id, versionId, reminder }) => {
+    const userId = await getRequiredUserId();
+    if (!id || !versionId || !reminder) throw httpError("Version and reminder are required.");
+
+    const version = await prisma.documentVersion.findFirst({
+        where: { id: versionId, documentId: id, deletedAt: null },
+    });
+    if (!version) throw httpError("Document version not found.", 404);
+
+    checkReminder(reminder, version.validUntil, version.isLifetime);
+    await runTransaction((tx) =>
+        saveReminder(tx, versionId, reminder, { isLifetime: version.isLifetime }, userId)
+    );
+
+    return jsonResponse({ success: true, message: "Reminder saved." });
+};
 
 export async function PUT(request) {
     let uploaded = [];
@@ -1526,7 +1564,7 @@ export async function PUT(request) {
         if (body.action === "editVersion") {
             return await handleEditVersion(body, files);
         }
-
+        if (body.action === "saveReminder") return await handleSaveReminder(body);
         const id = body.id;
 
         if (!id) {
@@ -1649,6 +1687,7 @@ export async function PUT(request) {
                 : currentVersion?.validUntil || null;
 
         validateDocumentDates(issueDate, validUntil);
+        checkReminder(body.reminder, validUntil, isLifetime);
 
         // The edited valid-until must still respect the previous version.
         if (currentVersion) {
@@ -1740,6 +1779,7 @@ export async function PUT(request) {
                 attachments: nextAttachments,
             };
 
+            let savedVersionId = currentVersion?.id;
             if (currentVersion) {
                 await tx.documentVersion.update({
                     where: { id: currentVersion.id },
@@ -1751,7 +1791,7 @@ export async function PUT(request) {
                 });
             } else {
                 // Legacy document without any version: create version 1.
-                await tx.documentVersion.create({
+                const created = await tx.documentVersion.create({
                     data: {
                         documentId: id,
                         versionNumber: 1,
@@ -1760,8 +1800,11 @@ export async function PUT(request) {
                         createby: userId,
                     },
                 });
+                savedVersionId = created.id;
             }
-
+            if (body.reminder !== undefined) {
+                await saveReminder(tx, savedVersionId, body.reminder, { isLifetime }, userId);
+            }
             return tx.document.findUnique({
                 where: { id },
                 include: CURRENT_VERSION_INCLUDE,
@@ -1892,6 +1935,10 @@ export async function DELETE(request) {
                         updatedAt: now,
                     },
                 });
+                await tx.documentReminder.updateMany({
+                    where: { documentVersionId: versionId, deletedAt: null },
+                    data: { deletedAt: now, updatedAt: now, updateby: userId },
+                });
 
                 // If the deleted version was current, promote
                 // the latest remaining version.
@@ -1969,6 +2016,11 @@ export async function DELETE(request) {
             }
 
             const documentIds = records.map((record) => record.id);
+
+            await tx.documentReminder.updateMany({
+                where: { version: { documentId: { in: documentIds } }, deletedAt: null },
+                data: { deletedAt: now, updatedAt: now, updateby: userId },
+            });
 
             await tx.documentVersion.updateMany({
                 where: {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RiRefreshLine, RiCheckboxCircleFill, RiErrorWarningFill } from "@remixicon/react";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { CalendarDays, Plus, Minus } from "lucide-react";
+import { CalendarDays, Plus, X } from "lucide-react";
 
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -27,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { Alert, AlertIcon, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { SelectSearch } from "@/components/ui/select-search";
 import ProductionCustomFields, {
     validateRequiredCustomFields,
@@ -102,9 +103,6 @@ const getItemName = (item) =>
 const getItemUnitId = (item) =>
     item?.Unitid || item?.unitId || item?.unit?.id || item?.Unit?.id || "";
 
-const getUnitLabel = (unitName, abbreviation) =>
-    unitName && abbreviation ? `(${abbreviation})` : unitName || abbreviation || "";
-
 const getItemUnitLabel = (item, units = []) => {
     const unitId = getItemUnitId(item);
 
@@ -114,19 +112,29 @@ const getItemUnitLabel = (item, units = []) => {
         item?.Unit ||
         null;
 
-    return getUnitLabel(
-        unit?.unitName || item?.unitName || item?.UnitName || "",
-        unit?.abbreviation || item?.unitAbbreviation || item?.abbreviation || "",
-    );
+    return {
+        unitName:
+            unit?.unitName ||
+            item?.unitName ||
+            item?.UnitName ||
+            "",
+        abbreviation:
+            unit?.abbreviation ||
+            item?.unitAbbreviation ||
+            item?.abbreviation ||
+            "",
+    };
 };
+
+const getDisplayUnitLabel = (unit) => ({
+    unitName: unit?.unitName || "",
+    abbreviation: unit?.abbreviation || "",
+});
 
 const getItemDisplayUnits = (item, units = []) =>
     toArray(item?.DisplayUnitids)
         .map((id) => units.find((unit) => String(unit.id) === String(id)))
         .filter(Boolean);
-
-const getDisplayUnitLabel = (unit) =>
-    getUnitLabel(unit?.unitName || "", unit?.abbreviation || "");
 
 const normalizeText = (value) => String(value || "").trim().toLowerCase();
 
@@ -1086,16 +1094,34 @@ export default function ProductionBulkAddDialog({
                                             Staff
                                         </div>
                                         <div className="w-[180px] shrink-0 text-xs font-semibold">
-                                            Quantity <span className="text-destructive">*</span>
+                                            {capitalizeWords(
+                                                entries.some((entry) => entry.itemId)
+                                                    ? getItemUnitLabel(
+                                                        itemsById.get(
+                                                            String(entries.find((entry) => entry.itemId)?.itemId),
+                                                        ),
+                                                        units,
+                                                    ).unitName || "Quantity"
+                                                    : "Quantity",
+                                            )}{" "}
+                                            <Badge variant="secondary">
+                                                Primary
+                                            </Badge>
+                                            <span className="text-destructive"> *</span>
                                         </div>
 
                                         {selectedDisplayUnits.map((unit) => (
-                                            <div
-                                                key={unit.id}
-                                                className="w-[180px] shrink-0 text-xs font-semibold"
-                                            >
-                                                Display Quantity
-                                            </div>
+                                            <>
+                                                <div
+                                                    key={unit.id}
+                                                    className="w-[180px] shrink-0 text-xs font-semibold"
+                                                >
+                                                    {capitalizeWords(unit.unitName || "Display Quantity")}{" "}
+                                                <Badge variant="secondary">
+                                                    Display
+                                                </Badge>
+                                                </div>
+                                            </>
                                         ))}
 
                                         <div className="w-[220px] shrink-0 text-xs font-semibold">
@@ -1125,7 +1151,7 @@ export default function ProductionBulkAddDialog({
 
                                         const unitLabel = selectedItem
                                             ? getItemUnitLabel(selectedItem, units)
-                                            : "";
+                                            : { unitName: "", abbreviation: "" };
 
                                         const rowDisplayUnitIds = new Set(
                                             getItemDisplayUnits(selectedItem, units).map(
@@ -1287,6 +1313,22 @@ export default function ProductionBulkAddDialog({
                                                             className="w-full"
                                                             disabled={loadingDropdowns}
                                                         />
+                                                        {/* {entry.departmentIds.length > 0 && (
+                                                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                                                {departmentOptions
+                                                                    .filter((option) =>
+                                                                        entry.departmentIds.includes(String(option.value))
+                                                                    )
+                                                                    .map((option) => (
+                                                                        <span
+                                                                            key={option.value}
+                                                                            className="rounded-md border bg-muted px-2 py-1 text-xs"
+                                                                        >
+                                                                            {option.label}
+                                                                        </span>
+                                                                    ))}
+                                                            </div>
+                                                        )} */}
                                                     </div>
 
                                                     {/* STAFF */}
@@ -1327,6 +1369,23 @@ export default function ProductionBulkAddDialog({
                                                                 !entry.departmentIds.length
                                                             }
                                                         />
+
+                                                        {/* {entry.staffIds.length > 0 && (
+                                                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                                                {staffOptions
+                                                                    .filter((option) =>
+                                                                        entry.staffIds.includes(String(option.value))
+                                                                    )
+                                                                    .map((option) => (
+                                                                        <span
+                                                                            key={option.value}
+                                                                            className="rounded-md border bg-muted px-2 py-1 text-xs"
+                                                                        >
+                                                                            {option.label}
+                                                                        </span>
+                                                                    ))}
+                                                            </div>
+                                                        )} */}
                                                     </div>
 
                                                     {/* QUANTITY */}
@@ -1345,16 +1404,13 @@ export default function ProductionBulkAddDialog({
                                                                         event.target.value,
                                                                     )
                                                                 }
-                                                                className={`h-9 text-xs ${unitLabel ? "pr-15" : ""
-                                                                    } ${rowErrors.productionQuantity
-                                                                        ? "border-destructive"
-                                                                        : ""
-                                                                    }`}
+                                                                className={`h-9 text-xs ${unitLabel.abbreviation ? "pr-15" : ""
+                                                                    } ${rowErrors.productionQuantity ? "border-destructive" : ""}`}
                                                             />
 
-                                                            {unitLabel && (
+                                                            {unitLabel.abbreviation && (
                                                                 <span className="pointer-events-none absolute right-2 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-xs text-muted-foreground">
-                                                                    {unitLabel}
+                                                                    ({unitLabel.abbreviation})
                                                                 </span>
                                                             )}
                                                         </div>
@@ -1367,40 +1423,52 @@ export default function ProductionBulkAddDialog({
                                                     </div>
 
                                                     {/* DISPLAY QUANTITIES */}
-                                                    {selectedDisplayUnits.map((unit) => (
-                                                        <div
-                                                            key={unit.id}
-                                                            className="w-[180px] shrink-0"
-                                                        >
-                                                            {rowDisplayUnitIds.has(String(unit.id)) ? (
-                                                                <div className="relative">
-                                                                    <Input
-                                                                        type="number"
-                                                                        min="0"
-                                                                        step="any"
-                                                                        value={
-                                                                            entry.displayQuantities?.[String(unit.id)] ?? ""
-                                                                        }
-                                                                        placeholder="Enter quantity"
-                                                                        onChange={(event) =>
-                                                                            updateDisplayQuantity(
-                                                                                entry.rowId,
-                                                                                unit.id,
-                                                                                event.target.value,
-                                                                            )
-                                                                        }
-                                                                        className="h-9 pr-15 text-xs"
-                                                                    />
+                                                    {selectedDisplayUnits.map((unit) => {
+                                                        const displayUnitLabel = getDisplayUnitLabel(unit);
 
-                                                                    <span className="pointer-events-none absolute right-2 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-xs text-muted-foreground">
-                                                                        {getDisplayUnitLabel(unit)}
-                                                                    </span>
-                                                                </div>
-                                                            ) : (
-                                                                <div className="h-9" />
-                                                            )}
-                                                        </div>
-                                                    ))}
+                                                        return (
+                                                            <div
+                                                                key={unit.id}
+                                                                className="w-[180px] shrink-0"
+                                                            >
+                                                                {rowDisplayUnitIds.has(String(unit.id)) ? (
+                                                                    <div className="relative">
+                                                                        <Input
+                                                                            type="number"
+                                                                            min="0"
+                                                                            step="any"
+                                                                            value={
+                                                                                entry.displayQuantities?.[String(unit.id)] ?? ""
+                                                                            }
+                                                                            placeholder="Enter quantity"
+                                                                            onChange={(event) =>
+                                                                                updateDisplayQuantity(
+                                                                                    entry.rowId,
+                                                                                    unit.id,
+                                                                                    event.target.value,
+                                                                                )
+                                                                            }
+                                                                            className={`h-9 text-xs ${displayUnitLabel.abbreviation ? "pr-15" : ""
+                                                                                }`}
+                                                                        />
+
+                                                                        {(displayUnitLabel.abbreviation || displayUnitLabel.unitName) && (
+                                                                            <span
+                                                                                title={displayUnitLabel.unitName}
+                                                                                className="pointer-events-none absolute right-2 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-xs text-muted-foreground"
+                                                                            >
+                                                                                {displayUnitLabel.abbreviation
+                                                                                    ? `(${displayUnitLabel.abbreviation})`
+                                                                                    : displayUnitLabel.unitName}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                ) : (
+                                                                    <div className="h-9" />
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
 
                                                     {/* REMARKS */}
                                                     <div className="w-[220px] shrink-0">
@@ -1484,7 +1552,7 @@ export default function ProductionBulkAddDialog({
                                                 onClick={() => removeEntry(entry.rowId)}
                                                 disabled={saving}
                                             >
-                                                <Minus className="size-3" />
+                                                <X className="size-3" />
                                             </Button>
                                         )}
 

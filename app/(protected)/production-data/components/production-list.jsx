@@ -87,7 +87,7 @@ import ReportTemplateDialog from "./report-template-dialog";
 // on every render while queries are still loading.
 const EMPTY_ARRAY = [];
 
-const EXPORT_FORMATS = ["pdf", "csv", "xls"];
+const EXPORT_FORMATS = ["pdf", "csv", "xlsx"];
 
 // =======================================================
 // TOAST HELPERS
@@ -148,6 +148,12 @@ const formatCustomFieldLabel = (key) =>
         .replace(/([A-Z])/g, " $1")
         .replace(/[_-]/g, " ")
         .replace(/\b\w/g, (char) => char.toUpperCase());
+
+const capitalizeWords = (value = "") =>
+    String(value).replace(
+        /(^|\s)([a-z])/g,
+        (_, space, char) => `${space}${char.toUpperCase()}`,
+    );
 
 const formatCustomFieldValue = (value) => {
     if (value === null || value === undefined || value === "") return "-";
@@ -305,13 +311,17 @@ const getDisplayUnits = (item) => {
     return [...unitsMap.values()];
 };
 
-const getDisplayUnitLabel = (unit) => {
-    const abbreviation = unit?.abbreviation || unit?.unitAbbreviation || "";
+const getDisplayUnitLabel = (unit) =>
+    unit?.unitName ||
+    unit?.name ||
+    "Display Quantity";
 
-    return abbreviation
-        ? `Display Quantity (${abbreviation})`
-        : unit?.unitName || unit?.name || "Display Quantity";
-};
+const getUnitName = (item) =>
+    item?.unit?.unitName ||
+    item?.unitName ||
+    item?.item?.unit?.unitName ||
+    item?.item?.unitName ||
+    "";
 
 const getDisplayQuantity = (item, unit) => {
     const quantities = item?.displayQuantities;
@@ -1638,7 +1648,7 @@ const ProductionList = () => {
                 cell: ({ row }) => (
                     <span>
                         {row.original.productionQuantity != null
-                            ? `${row.original.productionQuantity} ${row.original.unit?.abbreviation || ""}`.trim()
+                            ? `${row.original.productionQuantity} ${getUnitAbbreviation(row.original)}`.trim()
                             : "-"}
                     </span>
                 ),
@@ -1647,21 +1657,18 @@ const ProductionList = () => {
 
             ...displayUnits.map((unit) => ({
                 id: `displayQuantities.${unit.id}`,
-
                 accessorFn: (row) => getDisplayQuantity(row, unit),
-
                 header: ({ column }) => (
                     <DataGridColumnHeader
-                        title={getDisplayUnitLabel(unit)}
+                        title={capitalizeWords(getDisplayUnitLabel(unit))}
                         column={column}
                         visibility
                     />
                 ),
-
                 meta: { headerTitle: getDisplayUnitLabel(unit) },
-
-                cell: ({ row }) => <span>{getDisplayQuantity(row.original, unit)}</span>,
-
+                cell: ({ row }) => (
+                    <span>{getDisplayQuantity(row.original, unit)}</span>
+                ),
                 size: 180,
             })),
 
@@ -2253,7 +2260,7 @@ const ProductionList = () => {
     ]);
 
     const handleExportFile = useCallback(
-        async (fileFormat = "xls") => {
+        async (fileFormat = "xlsx") => {
             if (!EXPORT_FORMATS.includes(fileFormat)) {
                 showError("Invalid export format.");
                 return;
@@ -2284,7 +2291,7 @@ const ProductionList = () => {
                 if (fileFormat === "csv") {
                     XLSX.writeFile(workbook, "Production.csv", { bookType: "csv" });
                 } else {
-                    XLSX.writeFile(workbook, "Production.xls", { bookType: "biff8" });
+                    XLSX.writeFile(workbook, "Production.xlsx", { bookType: "biff8" });
                 }
 
                 showSuccess(
@@ -2326,7 +2333,7 @@ const ProductionList = () => {
 
                 case "Export":
                     event.preventDefault();
-                    void handleExportFile("xls");
+                    void handleExportFile("xlsx");
                     break;
 
                 case "Email":

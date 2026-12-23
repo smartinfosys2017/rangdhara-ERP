@@ -41,6 +41,8 @@ import { apiFetch } from "@/lib/api";
 import { can } from "@/lib/permissions";
 import { DateField, UrlField, getUrlError } from "./document-add-dialog";
 import { useAttachmentPaths } from "@/lib/use-attachment-paths";
+import DocumentReminderSection from "./document-reminder-section";
+import { DEFAULT_REMINDER, fromReminderRecord, validateReminder } from "@/lib/document/document-reminder";
 
 const API_URL = "/api/documents";
 export const VERSIONS_QUERY_KEY = "document-versions";
@@ -187,6 +189,8 @@ const VersionEditDialog = ({
         documentNumber: form.documentNumber,
         documentTitle,
     });
+    const [reminder, setReminder] = useState({ ...DEFAULT_REMINDER });
+    const [reminderErrors, setReminderErrors] = useState({});
 
     useEffect(() => {
         if (!open || !version) return;
@@ -196,6 +200,8 @@ const VersionEditDialog = ({
         setExistingAttachments(toArray(version.attachments));
         setNewFiles([]);
         setErrors({});
+        setReminderErrors({});
+        setReminder(fromReminderRecord(version.reminder));
     }, [open, version]);
 
     // Valid until of the previous version (empty when there is no
@@ -295,7 +301,12 @@ const VersionEditDialog = ({
             toast.error(`You can attach up to ${MAX_FILES} files.`);
             return;
         }
-
+        const nextReminderErrors = validateReminder(reminder, form);
+        setReminderErrors(nextReminderErrors);
+        if (Object.keys(nextReminderErrors).length) {
+            toast.error("Please check the reminder fields.");
+            return;
+        }
         const formData = new FormData();
 
         formData.append(
@@ -312,6 +323,7 @@ const VersionEditDialog = ({
                 isLifetime: form.isLifetime,
                 existingAttachments,
                 attachmentStamps: paths.getStamps(newFiles),
+                reminder,
             })
         );
 
@@ -462,6 +474,19 @@ const VersionEditDialog = ({
                         label="Attachments"
                         description="Drag and drop files here or browse"
                     />
+
+                    <div>
+                        <DocumentReminderSection
+                            value={reminder}
+                            onChange={(next) => {
+                                setReminder(next);
+                                setReminderErrors({});
+                            }}
+                            errors={reminderErrors}
+                            validUntil={form.validUntil}
+                            isLifetime={form.isLifetime}
+                        />
+                    </div>
                 </DialogBody>
 
                 <DialogFooter className="gap-2">
@@ -530,7 +555,11 @@ const VersionDeleteDialog = ({ open, version, loading, onConfirm, closeDialog })
 );
 
 export default function DocumentVersionsSection({
-    documentId, documentTitle, categoryName, onChanged,
+    documentId,
+    documentTitle,
+    categoryName,
+    mode = "view",
+    onChanged,
 }) {
     const queryClient = useQueryClient();
     const { data: session } = useSession();
@@ -545,16 +574,16 @@ export default function DocumentVersionsSection({
         can("documents.manage", userPermissions);
     const canDelete = can("documents.delete", userPermissions);
 
-    const [expandedId, setExpandedId] = useState(null);
+    const [expandedIds, setExpandedIds] = useState([]);
     const [editVersion, setEditVersion] = useState(null);
     const [deleteVersion, setDeleteVersion] = useState(null);
     const [deleting, setDeleting] = useState(false);
 
     useEffect(() => {
-        setExpandedId(null);
+        setExpandedIds([]);
         setEditVersion(null);
         setDeleteVersion(null);
-    }, [documentId]);
+    }, [documentId, mode]);
 
     const { data: versions = [], isLoading } = useQuery({
         queryKey: [VERSIONS_QUERY_KEY, documentId],
@@ -576,6 +605,14 @@ export default function DocumentVersionsSection({
 
     const currentVersion =
         versions.find((version) => version.isCurrent) || versions[0] || null;
+
+    useEffect(() => {
+        if (mode === "view") {
+            setExpandedIds(versions.map((version) => version.id));
+        } else {
+            setExpandedIds([]);
+        }
+    }, [mode, versions]);
 
     const onlyOneVersion = versions.length <= 1;
 
@@ -606,7 +643,7 @@ export default function DocumentVersionsSection({
 
             toast.success(result.message || "Version deleted.");
             setDeleteVersion(null);
-            setExpandedId(null);
+            setExpandedIds([]);
             await afterChange();
         } catch (error) {
             console.error("DELETE VERSION ERROR", error);
@@ -655,7 +692,7 @@ export default function DocumentVersionsSection({
                             ) : (
                                 versions.map((version) => {
                                     const expiry = getExpiryState(version);
-                                    const expanded = expandedId === version.id;
+                                    const expanded = expandedIds.includes(version.id);
 
                                     return (
                                         <Fragment key={version.id}>
@@ -707,6 +744,7 @@ export default function DocumentVersionsSection({
                                                     <DropdownMenu>
                                                         <DropdownMenuTrigger asChild>
                                                             <Button
+                                                                title="Actions"
                                                                 type="button"
                                                                 mode="icon"
                                                                 variant="ghost"
@@ -718,9 +756,14 @@ export default function DocumentVersionsSection({
 
                                                         <DropdownMenuContent align="end">
                                                             <DropdownMenuItem
-                                                                onClick={() =>
-                                                                    setExpandedId(expanded ? null : version.id)
-                                                                }
+                                                                onClick={() => {
+                                                                    setExpandedIds((previous) =>
+                                                                        previous.includes(version.id)
+                                                                            ? previous.filter((id) => id !== version.id)
+                                                                            : [...previous, version.id]
+                                                                    );
+                                                                    setEditVersion(null);
+                                                                }}
                                                             >
                                                                 {expanded ? (
                                                                     <EyeOff className="mr-2 size-4" />
@@ -732,7 +775,10 @@ export default function DocumentVersionsSection({
 
                                                             {canEdit && (
                                                                 <DropdownMenuItem
-                                                                    onClick={() => setEditVersion(version)}
+                                                                    onClick={() => {
+                                                                        setExpandedIds([]);
+                                                                        setEditVersion(version);
+                                                                    }}
                                                                 >
                                                                     <Pencil className="mr-2 size-4" />
                                                                     Edit

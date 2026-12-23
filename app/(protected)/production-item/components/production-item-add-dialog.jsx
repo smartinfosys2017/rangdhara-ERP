@@ -297,12 +297,26 @@ export default function ProductionItemAddDialog({
         new Map(records.map((brand) => [String(brand.id), brand])).values()
       );
 
-      setBrandOptions(
-        sortOptionsAsc(uniqueRecords, getBrandLabel).map((brand) => ({
-          value: String(brand.id),
-          label: getBrandLabel(brand),
-        }))
+      const options = sortOptionsAsc(uniqueRecords, getBrandLabel).map((brand) => ({
+        value: String(brand.id),
+        label: getBrandLabel(brand),
+      }));
+
+      setBrandOptions(options);
+
+      const genericBrand = options.find(
+        (option) => option.label.toLowerCase().includes("generic")
       );
+
+      if (genericBrand) {
+        setForm((prev) => ({
+          ...prev,
+          BrandManufacturerids:
+            prev.BrandManufacturerids.length > 0
+              ? prev.BrandManufacturerids
+              : [genericBrand.value],
+        }));
+      }
     } catch (error) {
       console.error("LOAD BRAND / MANUFACTURER ERROR:", error);
       showErrorToast(
@@ -427,9 +441,7 @@ export default function ProductionItemAddDialog({
         throw new Error(json.message || "Failed to load units.");
       }
 
-      setUnits(
-        sortOptionsAsc(json.data || [], (unit) => unit.unitName)
-      );
+      setUnits(json.data || []);
     } catch (error) {
       console.error("LOAD UNITS ERROR", error);
       showErrorToast(error.message || "Failed to load units.");
@@ -446,7 +458,7 @@ export default function ProductionItemAddDialog({
   const loadTaxes = async () => {
     try {
       const res = await apiFetch(
-        "/api/finance/tax_rates",
+        "/api/finance/tax_rates?sort=name&dir=asc",
       );
 
       const json = await res.json();
@@ -464,19 +476,16 @@ export default function ProductionItemAddDialog({
   const loadLocations = async () => {
     try {
       const res = await apiFetch(
-        "/api/inventory/location?limit=100&status=active",
+        "/api/inventory/location?limit=100&sort=locationName&dir=asc&status=active",
       );
 
       const json = await res.json();
 
       setLocations(
-        sortOptionsAsc(
-          (json.data || []).filter(
-            (location) =>
-              location.status === true &&
-              !location.deletedAt,
-          ),
-          (location) => location.locationName,
+        (json.data || []).filter(
+          (location) =>
+            location.status === true &&
+            !location.deletedAt,
         ),
       );
     } catch (error) {
@@ -491,20 +500,16 @@ export default function ProductionItemAddDialog({
   const loadMachines = async () => {
     try {
       const res = await apiFetch(
-        "/api/inventory/machine-master?limit=100&status=active",
+        "/api/inventory/machine-master?limit=100&sort=machineName&dir=asc&status=active",
       );
 
       const json = await res.json();
 
       setMachines(
-        sortOptionsAsc(
-          (json.data || []).filter(
-            (machine) =>
-              machine.status === true &&
-              !machine.deletedAt,
-          ),
+        (json.data || []).filter(
           (machine) =>
-            `${machine.machineName || ""} - ${machine.machineNumber || ""}`,
+            machine.status === true &&
+            !machine.deletedAt,
         ),
       );
     } catch (error) {
@@ -525,13 +530,10 @@ export default function ProductionItemAddDialog({
       const json = await res.json();
 
       setItemCondition(
-        sortOptionsAsc(
-          (json.data || []).filter(
-            (item) =>
-              item.status === true &&
-              !item.deletedAt,
-          ),
-          (item) => item.ProductType,
+        (json.data || []).filter(
+          (item) =>
+            item.status === true &&
+            !item.deletedAt,
         ),
       );
     } catch (error) {
@@ -663,6 +665,11 @@ export default function ProductionItemAddDialog({
     if (!form.ItemConditionid) {
       newErrors.ItemConditionid =
         "Item Condition is required.";
+    }
+
+    if (!form.BrandManufacturerids.length) {
+      newErrors.BrandManufacturerids =
+        "Brand / Manufacturer is required.";
     }
 
     if (!ItemName) {
@@ -1113,6 +1120,30 @@ export default function ProductionItemAddDialog({
                 emptyMessage="No display units found."
                 maxDisplay={2}
               />
+
+              {form.DisplayUnitids.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {units
+                    .filter((unit) =>
+                      form.DisplayUnitids.includes(String(unit.id))
+                    )
+                    .map((unit) => (
+                      <span
+                        key={unit.id}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {unit.unitName} ({unit.abbreviation})
+                      </span>
+                    ))}
+                </div>
+              )}
+
+              {errors.DisplayUnitids && (
+                <p className="text-sm text-destructive">
+                  {errors.DisplayUnitids}
+                </p>
+              )}
+
             </div>
 
             {/* OPENING BALANCE */}
@@ -1259,9 +1290,6 @@ export default function ProductionItemAddDialog({
                 placeholder="Select item condition"
                 searchPlaceholder="Search item condition..."
                 emptyMessage="No item condition found."
-                triggerClassName={
-                  errors.ItemConditionid ? "border-destructive" : ""
-                }
               />
 
               {errors.ItemConditionid && (
@@ -1274,7 +1302,10 @@ export default function ProductionItemAddDialog({
             {/* BRAND / MANUFACTURER */}
 
             <div className="">
-              <Label>Brand / Manufacturer</Label>
+              <Label>
+                Brand / Manufacturer{" "}
+                <span className="text-destructive">*</span>
+              </Label>
               {/* <RefreshButton
                 dropdownKey="brands"
                 loadFunction={loadBrandOptions}
@@ -1303,7 +1334,7 @@ export default function ProductionItemAddDialog({
               )}
 
               {form.BrandManufacturerids.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="mt-2 flex flex-wrap gap-1.5">
                   {brandOptions
                     .filter((option) =>
                       form.BrandManufacturerids.includes(option.value)
@@ -1380,15 +1411,15 @@ export default function ProductionItemAddDialog({
                 loadFunction={loadTaxes}
               /> */}
               <SelectSearch
-                options={sortOptionsAsc(
-                  taxes.filter(
-                    (tax) => String(tax.id) !== String(form.Tax1),
-                  ),
-                  (tax) => tax.name || tax.taxName,
-                ).map((tax) => ({
-                  value: String(tax.id),
-                  label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === "Percent" ? " %" : ""})`,
-                }))}
+                options={taxes
+                  .filter(
+                    (tax) =>
+                      String(tax.id) !== String(form.Tax2),
+                  )
+                  .map((tax) => ({
+                    value: String(tax.id),
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
+                  }))}
                 value={String(form.Tax1 || "")}
                 onValueChange={(value) => updateField("Tax1", value)}
                 placeholder="Select tax 1"
@@ -1406,15 +1437,15 @@ export default function ProductionItemAddDialog({
                 loadFunction={loadTaxes}
               /> */}
               <SelectSearch
-                options={sortOptionsAsc(
-                  taxes.filter(
-                    (tax) => String(tax.id) !== String(form.Tax2),
-                  ),
-                  (tax) => tax.name || tax.taxName,
-                ).map((tax) => ({
-                  value: String(tax.id),
-                  label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === "Percent" ? " %" : ""})`,
-                }))}
+                options={taxes
+                  .filter(
+                    (tax) =>
+                      String(tax.id) !== String(form.Tax1),
+                  )
+                  .map((tax) => ({
+                    value: String(tax.id),
+                    label: `${tax.name || tax.taxName} (${tax.taxrate ?? 0}${tax.type === 'Percent' ? ' %' : ''})`,
+                  }))}
                 value={String(form.Tax2 || "")}
                 onValueChange={(value) => updateField("Tax2", value)}
                 placeholder="Select tax 2"

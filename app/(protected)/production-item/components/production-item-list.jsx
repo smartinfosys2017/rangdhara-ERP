@@ -1484,7 +1484,7 @@ export default function ProductionItemList() {
                 "Brand Wise Restock Level",
                 320,
                 (i) => (
-                    <span className="block max-w-[360px] whitespace-normal">{getBrandRestockLevels(i)}</span>
+                    <span className="block max-w-[360px] whitespace-normal">{i.ApplicableForRelocateLevel && getDisplayValue(i.RestockLevelType) == "BRAND" ? getBrandRestockLevels(i) : "-"}</span>
                 ),
                 { enableSorting: false },
             ),

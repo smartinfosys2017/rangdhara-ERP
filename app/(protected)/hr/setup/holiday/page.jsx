@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Container } from "@/components/common/container";
 import { isMenuActiveBySlug } from "@/lib/module-access";
 import HolidayList from "./components/holiday-list";
 
@@ -18,5 +19,9 @@ export default async function Page() {
     redirect("/404");
   }
 
-  return <HolidayList />;
+  return (
+    <Container>
+      <HolidayList />
+    </Container>
+  );
 }

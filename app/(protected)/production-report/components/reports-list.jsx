@@ -1921,7 +1921,7 @@ const ReportsList = () => {
 
                   void handleOpenPreview(getReportWithDynamicFilters(item));
                 }}
-                className="flex items-center gap-1.5 text-left font-medium text-foreground hover:text-primary hover:underline"
+                className="flex items-center gap-1.5 text-left font-medium text-foreground hover:text-primary hover:underline hover:cursor-pointer"
               >
                 <span>{item.name}</span>
                 {item.isDefault && (
@@ -2261,7 +2261,7 @@ const ReportsList = () => {
             setPagination(resetPageIndex);
           }}
         >
-          <SelectTrigger className="w-[160px]">
+          <SelectTrigger className="w-[160px] hover:cursor-pointer">
             <SelectValue placeholder="All Modules" />
           </SelectTrigger>
           <SelectContent>

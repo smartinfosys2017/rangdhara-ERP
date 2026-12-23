@@ -46,7 +46,6 @@ import {
 } from "@/components/ui/radio-group";
 
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import ItemMasterCustomFields, {
   validateRequiredCustomFields,
 } from "../../custom-fields/import-custom-fields";
@@ -242,6 +241,8 @@ export default function ItemMasterAddDialog({
           limit: "100",
           query: "",
           status: "all",
+          sort: "brandName",
+          dir: "asc",
         });
 
         const response = await apiFetch(
@@ -264,12 +265,26 @@ export default function ItemMasterAddDialog({
         new Map(records.map((brand) => [String(brand.id), brand])).values()
       );
 
-      setBrandOptions(
-        uniqueRecords.map((brand) => ({
-          value: String(brand.id),
-          label: getBrandLabel(brand),
-        }))
+      const options = uniqueRecords.map((brand) => ({
+        value: String(brand.id),
+        label: getBrandLabel(brand),
+      }));
+
+      setBrandOptions(options);
+
+      const genericBrand = options.find(
+        (option) => option.label.trim().toLowerCase() === "generic"
       );
+
+      if (genericBrand) {
+        setForm((prev) => ({
+          ...prev,
+          BrandManufacturerids:
+            prev.BrandManufacturerids.length > 0
+              ? prev.BrandManufacturerids
+              : [genericBrand.value],
+        }));
+      }
     } catch (error) {
       console.error("LOAD BRAND / MANUFACTURER ERROR:", error);
       showErrorToast(
@@ -375,7 +390,7 @@ export default function ItemMasterAddDialog({
   const loadTaxes = async () => {
     try {
       const res = await apiFetch(
-        "/api/finance/tax_rates",
+        "/api/finance/tax_rates?sort=name&dir=asc",
       );
 
       const json = await res.json();
@@ -581,6 +596,11 @@ export default function ItemMasterAddDialog({
     if (!form.ItemConditionid) {
       newErrors.ItemConditionid =
         "Item Condition is required.";
+    }
+
+    if (!form.BrandManufacturerids.length) {
+      newErrors.BrandManufacturerids =
+        "Brand / Manufacturer is required.";
     }
 
     if (!ItemName) {
@@ -987,7 +1007,7 @@ export default function ItemMasterAddDialog({
 
             <div>
               <Label>
-                Display Unit
+                Display Units
               </Label>
 
               {/* <RefreshButton
@@ -1008,6 +1028,30 @@ export default function ItemMasterAddDialog({
                 emptyMessage="No display units found."
                 maxDisplay={2}
               />
+
+              {form.DisplayUnitids.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {units
+                    .filter((unit) =>
+                      form.DisplayUnitids.includes(String(unit.id))
+                    )
+                    .map((unit) => (
+                      <span
+                        key={unit.id}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {unit.unitName} ({unit.abbreviation})
+                      </span>
+                    ))}
+                </div>
+              )}
+
+              {errors.DisplayUnitids && (
+                <p className="text-sm text-destructive">
+                  {errors.DisplayUnitids}
+                </p>
+              )}
+
             </div>
 
             {/* OPENING BALANCE */}
@@ -1154,9 +1198,7 @@ export default function ItemMasterAddDialog({
                 placeholder="Select item condition"
                 searchPlaceholder="Search item condition..."
                 emptyMessage="No item condition found."
-                triggerClassName={
-                  errors.ItemConditionid ? "border-destructive" : ""
-                }
+                
               />
 
               {errors.ItemConditionid && (
@@ -1169,7 +1211,10 @@ export default function ItemMasterAddDialog({
             {/* BRAND / MANUFACTURER */}
 
             <div className="space-y-2">
-              <Label>Brand / Manufacturer</Label>
+              <Label>
+                Brand / Manufacturer{" "}
+                <span className="text-destructive">*</span>
+              </Label>
               {/* <RefreshButton
                 dropdownKey="brands"
                 loadFunction={loadBrandOptions}
@@ -1198,7 +1243,7 @@ export default function ItemMasterAddDialog({
               )}
 
               {form.BrandManufacturerids.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
+                <div className="mt-2 flex flex-wrap gap-1.5">
                   {brandOptions
                     .filter((option) =>
                       form.BrandManufacturerids.includes(option.value)

@@ -15,6 +15,7 @@ import {
   RoleBasedFields,
 } from './components';
 import { CustomerFormProvider, useCustomerForm } from './use-customer-form';
+import { getEntityConfig } from './entity-config';
 
 function findScrollContainer(element) {
   let current = element?.parentElement;
@@ -68,7 +69,7 @@ function getFirstErrorSection(errorMap = {}) {
   return 'company_basic';
 }
 
-function SaveBar({ onSubmit, onValidationError }) {
+function SaveBar({ onSubmit, onValidationError, entityConfig }) {
   const { isEdit, validate, toPayload, reset, errors } = useCustomerForm();
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -107,7 +108,7 @@ function SaveBar({ onSubmit, onValidationError }) {
             Reset
           </Button>
           <Button type="button" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : isEdit ? 'Update Vendor' : 'Save Vendor'}
+            {saving ? 'Saving…' : isEdit ? `Update ${entityConfig.singular}` : `Save ${entityConfig.singular}`}
           </Button>
         </div>
       </CardContent>
@@ -115,7 +116,8 @@ function SaveBar({ onSubmit, onValidationError }) {
   );
 }
 
-export function CustomerFormContent({ initialCustomer = null, onSubmit }) {
+export function CustomerFormContent({ initialCustomer = null, onSubmit, entityType = 'customer' }) {
+  const entityConfig = getEntityConfig(entityType);
   const isMobile = useIsMobile();
   const containerRef = useRef(null);
   const scrollContainerRef = useRef(null);
@@ -207,7 +209,7 @@ export function CustomerFormContent({ initialCustomer = null, onSubmit }) {
   }, []);
 
   return (
-    <CustomerFormProvider initialCustomer={initialCustomer}>
+    <CustomerFormProvider initialCustomer={initialCustomer} entityType={entityType}>
       <div ref={containerRef} className="flex items-start grow gap-5 lg:gap-7.5">
         {!isMobile && (
           <div className="w-[230px] shrink-0 sticky top-6 self-start">
@@ -255,9 +257,10 @@ export function CustomerFormContent({ initialCustomer = null, onSubmit }) {
             onClickCapture={() => setActiveSection('custom_fields')}
             onFocusCapture={() => setActiveSection('custom_fields')}
           >
-            <CustomerCustomFields />
+            <CustomerCustomFields entityType={entityType} />
           </div>
           <SaveBar
+            entityConfig={entityConfig}
             onSubmit={onSubmit}
             onValidationError={(sectionId) => scrollToSection(sectionId || 'company_basic')}
           />

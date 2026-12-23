@@ -209,12 +209,6 @@ const REPORT_COLUMNS = [
     get: (r) => r.approvalStatus || "PENDING",
   },
   {
-    id: "status",
-    label: "Status",
-    width: 14,
-    get: (r) => (r.status ? "Active" : "Inactive"),
-  },
-  {
     id: "createdByName",
     label: "Created By",
     width: 20,
@@ -604,23 +598,6 @@ export default function RequisitionSlipList() {
               Edit
             </DropdownMenuItem>
           )}
-          {(canEdit || canManage) && (
-            <DropdownMenuItem
-              onClick={() => updateStatus([item.id], !item.status)}
-            >
-              {item.status ? (
-                <>
-                  <XCircle className="mr-2 size-4" />
-                  Set Inactive
-                </>
-              ) : (
-                <>
-                  <CheckCircle className="mr-2 size-4" />
-                  Set Active
-                </>
-              )}
-            </DropdownMenuItem>
-          )}
           {(canDelete || canManage) && (
             <>
               <DropdownMenuSeparator />
@@ -676,7 +653,7 @@ export default function RequisitionSlipList() {
         cell: ({ row }) => (
           <button
             type="button"
-            className="font-medium text-primary hover:underline"
+            className="font-medium text-primary hover:underline hover:cursor-pointer"
             onClick={() => setViewRecord(row.original)}
           >
             {row.original.requisitionNumber}
@@ -819,33 +796,6 @@ export default function RequisitionSlipList() {
         enableSorting: true,
         enableHiding: true,
         size: 145,
-      },
-      {
-        accessorKey: "status",
-        id: "status",
-        header: ({ column }) => (
-          <DataGridColumnHeader title="Status" column={column} />
-        ),
-        cell: ({ row }) => {
-          const active = Boolean(row.original.status);
-          return (
-            <Badge
-              variant={active ? "success" : "secondary"}
-              size="sm"
-              className={canEdit || canManage ? "cursor-pointer" : ""}
-              onClick={() => {
-                if (canEdit || canManage) {
-                  updateStatus([row.original.id], !active);
-                }
-              }}
-            >
-              {active ? "Active" : "Inactive"}
-            </Badge>
-          );
-        },
-        enableSorting: true,
-        enableHiding: true,
-        size: 105,
       },
       {
         accessorKey: "createdAt",
@@ -1621,26 +1571,6 @@ export default function RequisitionSlipList() {
         <div className="flex flex-wrap items-center gap-2">
           {(canEdit || canManage) && (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={bulkLoading}
-                onClick={() => updateStatus(selectedIds, true)}
-              >
-                <CheckCircle className="mr-1.5 size-4" />
-                Activate ({selectedIds.length})
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={bulkLoading}
-                onClick={() => updateStatus(selectedIds, false)}
-              >
-                <XCircle className="mr-1.5 size-4" />
-                Inactivate ({selectedIds.length})
-              </Button>
               <Button
                 type="button"
                 variant="outline"

@@ -72,11 +72,11 @@ const CompanyBasic = () => {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={values.logoPreview} alt="Company logo" className="size-full object-contain" />
                 ) : (
-                  <Building2 className="size-6 text-muted-foreground" />
+                  <Building2 alt="Company logo" className="size-6 text-muted-foreground" />
                 )}
               </div>
               <input ref={fileRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={onLogoChange} />
-              <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+              <Button type="button" variant="outline"  title="Upload Company Logo" size="sm" onClick={() => fileRef.current?.click()}>
                 <Upload /> Upload
               </Button>
               {values.logoPreview && (

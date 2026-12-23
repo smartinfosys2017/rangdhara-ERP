@@ -251,6 +251,7 @@ export default function ItemMasterEditDialog({
   const [machines, setMachines] = useState([]);
   const [itemCondition, setItemCondition] = useState([]);
   const [brandOptions, setBrandOptions] = useState([]);
+  const [brandOptionsLoading, setBrandOptionsLoading] = useState(false);
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState([]);
   const [customFieldsReady, setCustomFieldsReady] = useState(false);
   const [customFields, setCustomFields] = useState({});
@@ -335,6 +336,7 @@ export default function ItemMasterEditDialog({
     setForm(createInitialForm());
     setErrors({});
     setBrandOptions([]);
+    setBrandOptionsLoading(false);
   }, []);
 
   // ====================================================
@@ -434,11 +436,11 @@ export default function ItemMasterEditDialog({
       machineRes,
       itemConditionRes,
     ] = await Promise.all([
-      apiFetch("/api/inventory/item-groups?limit=100&status=active"),
+      apiFetch("/api/inventory/item-groups?limit=100&sort=groupName&dir=asc&status=active"),
       apiFetch("/api/inventory/unit?limit=10000&sort=unitName&dir=asc&status=active"),
-      apiFetch("/api/finance/tax_rates"),
-      apiFetch("/api/inventory/location?limit=100&status=active"),
-      apiFetch("/api/inventory/machine-master?limit=100&status=active"),
+      apiFetch("/api/finance/tax_rates?sort=name&dir=asc"),
+      apiFetch("/api/inventory/location?limit=100&sort=locationName&dir=asc&status=active"),
+      apiFetch("/api/inventory/machine-master?limit=100&sort=machineName&dir=asc&status=active"),
       apiFetch("/api/inventory/product-type?limit=10000&sort=ProductType&dir=asc&status=active"),
     ]);
 
@@ -486,34 +488,100 @@ export default function ItemMasterEditDialog({
   // ====================================================
 
   const loadBrandOptions = useCallback(async () => {
-    const response = await apiFetch(
-      "/api/inventory/brand_manufacturer?limit=10000&status=all"
-    );
+    try {
+      setBrandOptionsLoading(true);
 
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.message || "Failed to load brands.");
-    }
-
-    const apiBrands = Array.isArray(result.data) ? result.data : [];
-
-    setBrandOptions((previous) => {
-      const optionsMap = new Map();
-
-      previous.forEach((brand) => {
-        optionsMap.set(String(brand.id), brand);
+      const firstParams = new URLSearchParams({
+        page: "1",
+        limit: "100",
+        query: "",
+        status: "all",
+        sort: "brandName",
+        dir: "asc",
       });
 
-      apiBrands.forEach((brand) => {
-        if (brand?.id !== undefined && brand?.id !== null) {
-          optionsMap.set(String(brand.id), brand);
+      const firstResponse = await apiFetch(
+        `/api/inventory/brand_manufacturer?${firstParams.toString()}`
+      );
+
+      const firstResult = await firstResponse.json();
+
+      if (!firstResponse.ok || !firstResult.success) {
+        throw new Error(
+          firstResult.message || "Failed to load brands / manufacturers."
+        );
+      }
+
+      let records = Array.isArray(firstResult.data)
+        ? [...firstResult.data]
+        : [];
+
+      const totalPages = Number(firstResult.pagination?.totalPages) || 1;
+
+      for (let page = 2; page <= totalPages; page += 1) {
+        const params = new URLSearchParams({
+          page: String(page),
+          limit: "100",
+          query: "",
+          status: "all",
+          sort: "brandName",
+          dir: "asc",
+        });
+
+        const response = await apiFetch(
+          `/api/inventory/brand_manufacturer?${params.toString()}`
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || `Failed to load brand page ${page}.`
+          );
         }
-      });
 
-      return Array.from(optionsMap.values());
-    });
-  }, []);
+        if (Array.isArray(result.data)) {
+          records = records.concat(result.data);
+        }
+      }
+
+      const uniqueRecords = Array.from(
+        new Map(
+          records
+            .filter((brand) => brand?.id != null)
+            .map((brand) => [String(brand.id), brand])
+        ).values()
+      );
+
+      uniqueRecords.sort((a, b) =>
+        getBrandLabel(a).localeCompare(getBrandLabel(b))
+      );
+
+      setBrandOptions((previous) => {
+        const optionsMap = new Map();
+
+        previous.forEach((brand) => {
+          optionsMap.set(String(brand.id), brand);
+        });
+
+        uniqueRecords.forEach((brand) => {
+          optionsMap.set(String(brand.id), brand);
+        });
+
+        return Array.from(optionsMap.values()).sort((a, b) =>
+          getBrandLabel(a).localeCompare(getBrandLabel(b))
+        );
+      });
+    } catch (error) {
+      console.error("LOAD BRAND / MANUFACTURER ERROR:", error);
+
+      showErrorToast(
+        error?.message || "Failed to load brands / manufacturers."
+      );
+    } finally {
+      setBrandOptionsLoading(false);
+    }
+  }, [showErrorToast]);
 
   // ====================================================
   // INITIAL DROPDOWN LOAD
@@ -549,6 +617,43 @@ export default function ItemMasterEditDialog({
       cancelled = true;
     };
   }, [open, loadStandardDropdowns, loadBrandOptions, showErrorToast]);
+
+  // ====================================================
+  // DEFAULT GENERIC BRAND WHEN NO BRAND IS ASSIGNED
+  // ====================================================
+
+  useEffect(() => {
+    if (!open || brandOptionsLoading || brandOptions.length === 0) return;
+
+    const { brandIds } = getBrandRestockData(ItemMaster);
+
+    // Preserve existing assigned brands.
+    if (brandIds.length > 0) return;
+
+    const genericBrand = brandOptions.find((brand) =>
+      [
+        brand?.brandName,
+        brand?.BrandName,
+        brand?.manufacturerName,
+        brand?.ManufacturerName,
+        brand?.name,
+      ].some(
+        (value) =>
+          String(value || "").trim().toLowerCase() === "generic"
+      )
+    );
+
+    if (!genericBrand) return;
+
+    setForm((previous) => {
+      if (previous.BrandManufacturerids.length > 0) return previous;
+
+      return {
+        ...previous,
+        BrandManufacturerids: [String(genericBrand.id)],
+      };
+    });
+  }, [open, ItemMaster, brandOptions, brandOptionsLoading]);
 
   // ====================================================
   // REFRESH ALL DROPDOWNS
@@ -692,6 +797,12 @@ export default function ItemMasterEditDialog({
     if (!form.ItemConditionid) {
       newErrors.ItemConditionid =
         "Item Condition is required.";
+    }
+
+    // Brand / Manufacturer validation
+    if (!form.BrandManufacturerids.length) {
+      newErrors.BrandManufacturerids =
+        "Brand / Manufacturer is required.";
     }
 
     // ITEM NAME
@@ -959,7 +1070,7 @@ export default function ItemMasterEditDialog({
   // ====================================================
   const renderBrandField = () => (
     <div className="space-y-2">
-      <Label>Brand / Manufacturer</Label>
+      <Label>Brand / Manufacturer <span className="text-destructive">*</span></Label>
 
       <MultiSelect
         options={brandSelectOptions}
@@ -968,8 +1079,14 @@ export default function ItemMasterEditDialog({
         placeholder="Select brand/manufacturer"
         searchPlaceholder="Search brand or manufacturer..."
         className="w-full"
-        disabled={loading}
+        disabled={loading || brandOptionsLoading || brandOptions.length === 0}
       />
+
+      {brandOptionsLoading && (
+        <p className="text-xs text-muted-foreground">
+          Loading brands...
+        </p>
+      )}
 
       {form.BrandManufacturerids.length > 0 && (
         <div className="rounded-md border bg-muted/30 p-2">
@@ -1200,6 +1317,23 @@ export default function ItemMasterEditDialog({
                 className="w-full"
                 disabled={loading}
               />
+
+              {normalizeIds(form.DisplayUnitids).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {units
+                    .filter((unit) =>
+                      normalizeIds(form.DisplayUnitids).includes(String(unit.id))
+                    )
+                    .map((unit) => (
+                      <span
+                        key={unit.id}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {unit.unitName} ({unit.abbreviation})
+                      </span>
+                    ))}
+                </div>
+              )}
             </div>
             {/* OPENING BALANCE */}
 
@@ -1647,7 +1781,7 @@ export default function ItemMasterEditDialog({
                                       <td className="p-3">{index + 1}</td>
 
                                       <td className="p-3 font-medium">
-                                        {brand?.label || `Brand #${brandId}`}
+                                        {brand ? getBrandLabel(brand) : `Brand #${brandId}`}
                                       </td>
 
                                       <td className="p-3">

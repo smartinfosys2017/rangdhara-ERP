@@ -2055,11 +2055,19 @@ export default function ItemMasterList() {
         header: ({ column }) => (
           <DataGridColumnHeader title="Brand Wise Restock Level" column={column} visibility />
         ),
-        cell: ({ row }) => (
-          <span className="block max-w-[360px] whitespace-normal">
-            {getBrandRestockLevels(row.original)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const item = row.original;
+
+          const isBrandRestock =
+            item.ApplicableForRelocateLevel &&
+            getDisplayValue(item.RestockLevelType) === "BRAND";
+
+          return (
+            <span className="block max-w-[300px] whitespace-normal">
+              {isBrandRestock ? getBrandRestockLevels(item) : "-"}
+            </span>
+          );
+        },
         size: 320,
         enableSorting: false,
         enableHiding: true,

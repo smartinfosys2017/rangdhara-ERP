@@ -22,6 +22,14 @@ import {
     FileSpreadsheet,
     XCircle,
     FilePlus2,
+    Share2,
+    Link2,
+    FileSignature,
+    Download,
+    ShieldCheck,
+    History,
+    Bell,
+    Archive,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -73,8 +81,9 @@ import { DocumentFiltersSheet } from "./sheet/filters-sheet";
 import DocumentsActiveDialog from "./documents-active-dialog";
 import DocumentsInactiveDialog from "./documents-inactive-dialog";
 import DocumentsDeleteDialog from "./documents-delete-dialog";
-import { getDocumentUploadUrl } from "@/lib/document-files";
+import { getDocumentUploadUrl } from "@/lib/document/document-files";
 import { getExpiryState } from "./document-versions-section";
+import DocumentReminderDialog from "./document-reminder-dialog";
 
 const API_URL = "/api/documents";
 const SYNC_URL = "/api/sync/document-local"; // change if your sync route is different
@@ -396,6 +405,35 @@ const UrlLink = ({ href }) => {
     );
 };
 
+async function downloadDocument(item) {
+    const id = `download-${item.id}`;
+    toast.loading("Preparing download...", { id });
+
+    try {
+        const response = await apiFetch(`/api/documents/${encodeURIComponent(item.id)}/download`);
+
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.message || "Download failed.");
+        }
+
+        const url = URL.createObjectURL(await response.blob());
+        const link = window.document.createElement("a");
+        link.href = url;
+        const disposition = response.headers.get("Content-Disposition") || "";
+        const encoded = disposition.split("filename*=UTF-8''")[1];
+        link.download = encoded ? decodeURIComponent(encoded) : "download";
+        window.document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        toast.success("Download started.", { id });
+    } catch (error) {
+        toast.error(error.message || "Download failed.", { id });
+    }
+}
+
 // ===================================================
 // COMPONENT
 // ===================================================
@@ -433,6 +471,11 @@ const DocumentList = () => {
     const [issueDateTo, setIssueDateTo] = useState("");
     const [validUntilFrom, setValidUntilFrom] = useState("");
     const [validUntilTo, setValidUntilTo] = useState("");
+    const [reminderDialogOpen, setReminderDialogOpen] = useState(false);
+    const handleViewVersionHistory = useCallback((document) => {
+        setSelectedDocument(document);
+        setViewDialogOpen(true);
+    }, []);
 
     // One string that changes whenever any filter changes.
     // Used for the query key and the "reset page / selection" effects.
@@ -1552,7 +1595,7 @@ const DocumentList = () => {
     const renderRowActionItems = useCallback(
         (document) => (
             <>
-                {canView && (
+                {/* {canView && (
                     <DropdownMenuItem
                         onClick={() => {
                             setSelectedDocument(document);
@@ -1562,7 +1605,7 @@ const DocumentList = () => {
                         <Eye className="mr-2 size-4" />
                         View
                     </DropdownMenuItem>
-                )}
+                )} */}
 
                 {canEdit && (
                     <DropdownMenuItem
@@ -1609,9 +1652,90 @@ const DocumentList = () => {
                     </>
                 )}
 
+                {/* Sharing */}
+                {canView && (
+                    <>
+                        <DropdownMenuSeparator />
+
+                        <DropdownMenuItem
+                        // onClick={() => handleShareDocument(document)}
+                        >
+                            <Share2 className="mr-2 size-4" />
+                            Share
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem
+                        // onClick={() => handleGetShareableLink(document)}
+                        >
+                            <Link2 className="mr-2 size-4" />
+                            Get Shareable Link
+                        </DropdownMenuItem>
+                    </>
+                )}
+
+                {/* Document Actions */}
+                {canView && (
+                    <>
+                        <DropdownMenuSeparator />
+
+                        <DropdownMenuItem
+                        // onClick={() => handleDocumentSignature(document)}
+                        >
+                            <FileSignature className="mr-2 size-4" />
+                            Document Signature
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem onClick={() => void downloadDocument(document)}>
+                            <Download className="mr-2 size-4" />
+                            Download
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem
+                        // onClick={() => handleAddWatermark(document)}
+                        >
+                            <ShieldCheck className="mr-2 size-4" />
+                            Add Watermark
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem
+                            onClick={() => {
+                                setSelectedDocument(document);
+                                setViewDialogOpen(true);
+                            }}
+                        >
+                            <History className="mr-2 size-4" />
+                            View Version History
+                        </DropdownMenuItem>
+
+                        {(canManage || canEdit) && (
+                            <DropdownMenuItem
+                                onClick={() => {
+                                    setSelectedDocument(document);
+                                    setReminderDialogOpen(true);
+                                }}
+                            >
+                                <Bell className="mr-2 size-4" />
+                                Add Reminder
+                            </DropdownMenuItem>
+                        )}
+                    </>
+                )}
+
+                {/* Archive */}
+                {(canManage || canEdit) && (
+                    <DropdownMenuItem
+                    // onClick={() => handleArchiveDocument(document)}
+                    >
+                        <Archive className="mr-2 size-4" />
+                        Archive
+                    </DropdownMenuItem>
+                )}
+
+                {/* Delete */}
                 {canDelete && (
                     <>
                         <DropdownMenuSeparator />
+
                         <DropdownMenuItem
                             className="text-destructive"
                             onClick={() => handleDelete(document)}
@@ -1631,7 +1755,15 @@ const DocumentList = () => {
             handleDelete,
             handleCopyDocument,
             handleToggleDocumentStatus,
-        ],
+            // handleShareDocument,
+            // handleGetShareableLink,
+            // handleDocumentSignature,
+            // handleDownloadDocument,
+            // handleAddWatermark,
+            handleViewVersionHistory,
+            // handleAddReminder,
+            // handleArchiveDocument,
+        ]
     );
 
     // ===================================================
@@ -1670,6 +1802,35 @@ const DocumentList = () => {
                 size: 48,
                 enableSorting: false,
                 enableHiding: false,
+            },
+            {
+                id: "actions",
+                header: "Actions",
+                cell: ({ row }) => {
+                    const document = row.original;
+
+                    return (
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    title="Actions"
+                                    type="button"
+                                    mode="icon"
+                                    variant="ghost"
+                                    aria-label={`Actions for ${document.documentTitle}`}
+                                >
+                                    <Ellipsis />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <ScrollArea
+                                className="w-full whitespace-nowrap rounded-md"
+                            ></ScrollArea>
+                            <DropdownMenuContent align="start" className="min-w-[180px] max-h-[350px] overflow-y-auto overflow-x-hidden">
+                                {renderRowActionItems(document)}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    );
+                },
             },
             {
                 accessorKey: "categoryName",
@@ -1934,32 +2095,6 @@ const DocumentList = () => {
                 size: 180,
                 enableSorting: true,
                 meta: dateSkeletonMeta("Updated By"),
-            },
-            {
-                id: "actions",
-                header: "Actions",
-                cell: ({ row }) => {
-                    const document = row.original;
-
-                    return (
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    type="button"
-                                    mode="icon"
-                                    variant="ghost"
-                                    aria-label={`Actions for ${document.documentTitle}`}
-                                >
-                                    <Ellipsis />
-                                </Button>
-                            </DropdownMenuTrigger>
-
-                            <DropdownMenuContent align="end">
-                                {renderRowActionItems(document)}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    );
-                },
             },
         ],
         [
@@ -2267,11 +2402,14 @@ const DocumentList = () => {
                         />
                     </DropdownMenuTrigger>
 
+                    <ScrollArea
+                        className="w-full whitespace-nowrap rounded-md"
+                    ></ScrollArea>
                     <DropdownMenuContent
                         align="start"
                         side="bottom"
                         sideOffset={0}
-                        className="min-w-44"
+                        className="min-w-[180px] max-h-[350px] overflow-y-auto overflow-x-hidden"
                         onCloseAutoFocus={(event) => event.preventDefault()}
                     >
                         {renderRowActionItems(contextMenu.item)}
@@ -2376,6 +2514,16 @@ const DocumentList = () => {
                     setDeleteDialogOpen(false);
                     setSelectedDocument(null);
                 }}
+            />
+
+            <DocumentReminderDialog
+                open={reminderDialogOpen}
+                documentItem={selectedDocument}
+                closeDialog={() => {
+                    setReminderDialogOpen(false);
+                    setSelectedDocument(null);
+                }}
+                onSuccess={refreshDocuments}
             />
 
             {/* Email report dialog */}

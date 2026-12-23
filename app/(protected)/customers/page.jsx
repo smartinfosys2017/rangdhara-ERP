@@ -6,8 +6,8 @@ import { Container } from "@/components/common/container";
 import CustomerList from "./components/customer-list";
 
 export const metadata = {
-  title: "Vendors",
-  description: "Manage vendors.",
+  title: "Customers",
+  description: "Manage customers.",
 };
 
 export default async function CustomersPage() {
@@ -18,10 +18,8 @@ export default async function CustomersPage() {
   }
 
   return (
-    <>
-      <Container>
-        <CustomerList />
-      </Container>
-    </>
+    <Container>
+      <CustomerList entityType="customer" />
+    </Container>
   );
 }

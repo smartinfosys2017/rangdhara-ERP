@@ -307,12 +307,42 @@ const ContactDetails = () => {
     countryOptions,
     departmentOptions,
     designationOptions,
+    roleOptions,
     phoneCodeOptions,
     loading,
   } = useFormOptions();
 
   const resolvedCountries = countryOptions.length > 0 ? countryOptions : COUNTRY_OPTIONS;
   const isExistingUser = isEdit && values.hasUserAccount;
+
+  // Roles selected at the Company level -> auto-populated as checkboxes on each contact
+  const selectedCompanyRoles = (Array.isArray(values.roleIds) ? values.roleIds : [])
+    .map((id) => String(id))
+    .map((id) => {
+      const match = roleOptions.find((opt) => String(opt.value) === id);
+      return match ? { value: id, label: match.label } : null;
+    })
+    .filter(Boolean);
+
+  const togglePrimaryRole = (roleId, checked) => {
+    const current = Array.isArray(values.contactRoleIds)
+      ? values.contactRoleIds.map(String)
+      : [];
+    const next = checked
+      ? [...new Set([...current, roleId])]
+      : current.filter((id) => id !== roleId);
+    setField('contactRoleIds', next);
+  };
+
+  const toggleAdditionalRole = (contact, roleId, checked) => {
+    const current = Array.isArray(contact.roleIds)
+      ? contact.roleIds.map(String)
+      : [];
+    const next = checked
+      ? [...new Set([...current, roleId])]
+      : current.filter((id) => id !== roleId);
+    updateContact(contact.id, { roleIds: next });
+  };
 
   const onPrimaryWhatsappSameChange = (checked) => {
     const same = Boolean(checked);
@@ -463,6 +493,33 @@ const ContactDetails = () => {
             <Label className="text-sm text-foreground">Enable chat for this contact</Label>
           </div>
         </div>
+
+        {/* Auto-populated Role checkboxes from Company Details */}
+        {selectedCompanyRoles.length > 0 && (
+          <FormRow label="Role">
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              {selectedCompanyRoles.map((role) => {
+                const checked = Array.isArray(values.contactRoleIds)
+                  ? values.contactRoleIds.map(String).includes(role.value)
+                  : false;
+                return (
+                  <label
+                    key={role.value}
+                    className="flex cursor-pointer items-center gap-2 text-sm"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(val) =>
+                        togglePrimaryRole(role.value, Boolean(val))
+                      }
+                    />
+                    <span>{role.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </FormRow>
+        )}
 
         {/* Primary Contact Login Account */}
         <div id="contact_login">
@@ -710,6 +767,31 @@ const ContactDetails = () => {
                       />
                       <Label className="text-sm text-foreground">Chat Account</Label>
                     </div>
+
+                    {selectedCompanyRoles.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-4">
+                        <span className="text-sm font-medium text-foreground">Role :</span>
+                        {selectedCompanyRoles.map((role) => {
+                          const checked = Array.isArray(c.roleIds)
+                            ? c.roleIds.map(String).includes(role.value)
+                            : false;
+                          return (
+                            <label
+                              key={role.value}
+                              className="flex cursor-pointer items-center gap-2 text-sm"
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(val) =>
+                                  toggleAdditionalRole(c, role.value, Boolean(val))
+                                }
+                              />
+                              <span>{role.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Additional Contact Login Account (linked with User table) */}

@@ -16,10 +16,11 @@ import {
 import { SelectSearch } from "@/components/ui/select-search";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-
+import { MultiSelect } from "@/components/ui/multi-select";
 export const createEmptyItemRow = () => ({
   key: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
   itemGroupId: "",
+  itemGroupIds: [],
   itemMasterId: "",
   itemConditionId: "",
   itemConditionName: "",
@@ -99,7 +100,15 @@ const buildGroupTreeOptions = (groups = [], keepIds = new Set()) => {
 
   return buildBranch(null, 0);
 };
+const getDateTimeLocalValue = (value) => {
+  if (!value) return "";
 
+  const normalized = String(value);
+
+  return normalized.length === 10
+    ? `${normalized}T00:00`
+    : normalized.slice(0, 16);
+};
 export function RequisitionSlipFormFields({
   form,
   setForm,
@@ -121,7 +130,15 @@ export function RequisitionSlipFormFields({
   }));
 
   const selectedGroupKey = (form.items || [])
-    .map((r) => String(r?.itemGroupId || "").trim())
+    .flatMap((row) => {
+      const ids = row.itemGroupIds?.length
+        ? row.itemGroupIds
+        : row.itemGroupId
+          ? [row.itemGroupId]
+          : [];
+
+      return ids.map(String);
+    })
     .filter(Boolean)
     .sort()
     .join(",");
@@ -130,6 +147,7 @@ export function RequisitionSlipFormFields({
     const keepIds = new Set(
       selectedGroupKey ? selectedGroupKey.split(",").filter(Boolean) : []
     );
+
     return buildGroupTreeOptions(groups, keepIds);
   }, [groups, selectedGroupKey]);
 
@@ -166,9 +184,10 @@ export function RequisitionSlipFormFields({
     });
   };
 
-  const handleGroupChange = (rowKey, nextGroupId) => {
+  const handleGroupChange = (rowKey, nextGroupIds) => {
     updateRow(rowKey, {
-      itemGroupId: nextGroupId || "",
+      itemGroupIds: nextGroupIds || [],
+      itemGroupId: "",
       itemMasterId: "",
       itemConditionId: "",
       itemConditionName: "",
@@ -220,7 +239,8 @@ export function RequisitionSlipFormFields({
         ? String(selectedItem.ItemConditionid)
         : "",
       itemConditionName:
-        selectedItem.ItemConditionName && selectedItem.ItemConditionName !== "-"
+        selectedItem.ItemConditionName &&
+          selectedItem.ItemConditionName !== "-"
           ? selectedItem.ItemConditionName
           : "",
       itemBrandId: defaultBrandId,
@@ -300,18 +320,23 @@ export function RequisitionSlipFormFields({
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor="rs-date">
-            Requisition Date <span className="text-destructive">*</span>
+            Requisition Date & Time <span className="text-destructive">*</span>
           </Label>
           <Input
             id="rs-date"
-            type="date"
-            value={form.requisitionDate ?? ""}
+            type="datetime-local"
+            value={getDateTimeLocalValue(form.requisitionDate)}
             onChange={(e) =>
-              setForm((prev) => ({ ...prev, requisitionDate: e.target.value }))
+              setForm((prev) => ({
+                ...prev,
+                requisitionDate: e.target.value,
+              }))
             }
           />
           {errors.requisitionDate && (
-            <p className="text-xs text-destructive">{errors.requisitionDate}</p>
+            <p className="text-xs text-destructive">
+              {errors.requisitionDate}
+            </p>
           )}
         </div>
 
@@ -388,7 +413,7 @@ export function RequisitionSlipFormFields({
         </div>
 
         <div className="space-y-1.5">
-          <Label>Approval Status</Label>
+          <Label>Requisition Status</Label>
           <Select
             value={form.approvalStatus || "PENDING"}
             onValueChange={(v) =>
@@ -396,7 +421,7 @@ export function RequisitionSlipFormFields({
             }
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder="Select approval status" />
+              <SelectValue placeholder="Select requisition  status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="PENDING">Pending</SelectItem>
@@ -405,19 +430,6 @@ export function RequisitionSlipFormFields({
               <SelectItem value="CLOSED">Closed</SelectItem>
             </SelectContent>
           </Select>
-        </div>
-
-        <div className="flex items-center gap-3 pt-6">
-          <Switch
-            size="sm"
-            checked={Boolean(form.status)}
-            onCheckedChange={(checked) =>
-              setForm((prev) => ({ ...prev, status: checked }))
-            }
-          />
-          <Label className="text-sm font-medium">
-            {form.status ? "Active" : "Inactive"}
-          </Label>
         </div>
 
         <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
@@ -463,13 +475,15 @@ export function RequisitionSlipFormFields({
                   Item Name <span className="text-destructive">*</span>
                 </div>
                 <div className="w-[160px] shrink-0 text-xs font-semibold">
-                  Item Condition
+                  Item Condition <span className="text-destructive">*</span>
                 </div>
                 <div className="w-[210px] shrink-0 text-xs font-semibold">
-                  Brand / Manufacturer
+                  Brand / Manufacturer <span className="text-destructive">*</span>
                 </div>
                 <div className="w-[180px] shrink-0 text-xs font-semibold">
-                  Quantity <span className="text-destructive">*</span>
+                  Quantity <span className="text-destructive">*</span>  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    Primary
+                  </span>
                 </div>
 
                 {selectedDisplayUnits.map((du) => (
@@ -478,7 +492,9 @@ export function RequisitionSlipFormFields({
                     className="w-[180px] shrink-0 text-xs font-semibold"
                     title={`${du.unitName}${du.abbreviation ? ` (${du.abbreviation})` : ""}`}
                   >
-                    Display Qty{du.abbreviation ? ` (${du.abbreviation})` : ""}
+                    {du.unitName ? ` ${du.unitName}` : ""} <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      Display
+                    </span>
                   </div>
                 ))}
 
@@ -489,16 +505,26 @@ export function RequisitionSlipFormFields({
 
               {/* DYNAMIC INPUT ROWS */}
               {form.items.map((row, index) => {
+
+                const selectedGroupIds = (
+                  row.itemGroupIds?.length
+                    ? row.itemGroupIds
+                    : row.itemGroupId
+                      ? [row.itemGroupId]
+                      : []
+                ).map(String);
+
                 const filteredItemOptions = items
                   .filter((item) =>
-                    row.itemGroupId
-                      ? String(item.ItemGroupid) === String(row.itemGroupId)
+                    selectedGroupIds.length
+                      ? selectedGroupIds.includes(String(item.ItemGroupid))
                       : true
                   )
                   .map((item) => ({
                     value: String(item.id),
                     label: item.ItemName || "Unnamed item",
                   }));
+
 
                 const brandOptions = row.itemMasterId
                   ? getItemBrandOptions(row.itemMasterId)
@@ -524,15 +550,17 @@ export function RequisitionSlipFormFields({
                         {index + 1}
                       </div>
 
-                      {/* ITEM GROUP */}
+                      {/* ITEM GROUP - MULTIPLE SELECT */}
                       <div className="w-[200px] shrink-0">
-                        <SelectSearch
-                          value={row.itemGroupId ?? ""}
-                          onValueChange={(v) => handleGroupChange(row.key, v)}
+                        <MultiSelect
                           options={groupOptions}
+                          value={selectedGroupIds}
+                          onValueChange={(values) =>
+                            handleGroupChange(row.key, values)
+                          }
+                          placeholder="Select groups"
+                          searchPlaceholder="Search groups..."
                           disabled={loadingOptions && groupOptions.length === 0}
-                          placeholder="Select group"
-                          searchPlaceholder="Search group..."
                         />
                       </div>
 
@@ -542,10 +570,10 @@ export function RequisitionSlipFormFields({
                           value={row.itemMasterId ?? ""}
                           onValueChange={(v) => handleItemChange(row.key, v)}
                           options={filteredItemOptions}
-                          disabled={!row.itemGroupId}
+                          disabled={selectedGroupIds.length === 0}
                           placeholder={
-                            !row.itemGroupId
-                              ? "Select group first"
+                            selectedGroupIds.length === 0
+                              ? "Select groups first"
                               : "Select item"
                           }
                           searchPlaceholder="Search item..."
@@ -637,7 +665,7 @@ export function RequisitionSlipFormFields({
                                   placeholder="Enter quantity"
                                   value={
                                     row.displayQuantities?.[
-                                      String(unit.unitId)
+                                    String(unit.unitId)
                                     ] ?? ""
                                   }
                                   onKeyDown={(e) => {

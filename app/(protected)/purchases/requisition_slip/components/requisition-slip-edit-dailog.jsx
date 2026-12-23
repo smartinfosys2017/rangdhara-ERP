@@ -81,6 +81,7 @@ const buildFormFromRecord = (record) => ({
       ? record.items.map((item, idx) => ({
           key: item.id || `row_${idx}_${Date.now()}`,
           itemGroupId: String(item.itemGroupId || ""),
+          itemGroupIds: item.itemGroupId ? [String(item.itemGroupId)] : [],
           itemMasterId: String(item.itemMasterId || ""),
           itemConditionId: item.itemConditionId
             ? String(item.itemConditionId)
@@ -158,7 +159,7 @@ export default function RequisitionSlipEditDialog({
     } else {
       for (let i = 0; i < form.items.length; i += 1) {
         const row = form.items[i];
-        if (!row.itemGroupId) {
+        if (!row.itemGroupId && !(row.itemGroupIds && row.itemGroupIds.length > 0)) {
           nextErrors.items = `Item #${i + 1}: Select an Item Group.`;
           break;
         }

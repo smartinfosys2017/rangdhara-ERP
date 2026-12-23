@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiFetch } from '@/lib/api';
 import CustomFieldInput from '@/app/(protected)/user-management/custom-fields/custom-field-input';
 import { useCustomerForm } from '../use-customer-form';
+import { getEntityConfig } from '../entity-config';
 
 const getGridColClass = (bsColumn) => {
   const num = Number(String(bsColumn || 12).replace(/[^\d]/g, '')) || 12;
@@ -35,7 +36,8 @@ const getDefaultValue = (field) => {
   return def ?? '';
 };
 
-const CustomerCustomFields = () => {
+const CustomerCustomFields = ({ entityType = 'customer' }) => {
+  const entityConfig = getEntityConfig(entityType);
   const { values, errors, setField, setCustomerFieldDefs } = useCustomerForm();
   const [fields, setFields] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -88,7 +90,7 @@ const CustomerCustomFields = () => {
           </div>
         ) : fields.length === 0 ? (
           <div className="rounded-lg border border-dashed border-input p-6 text-center text-sm text-muted-foreground">
-            No custom fields configured for vendors.
+            No custom fields configured for {entityConfig.pluralLower}.
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-12">

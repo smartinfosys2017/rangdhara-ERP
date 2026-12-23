@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { SelectSearch } from "@/components/ui/select-search";
 import { Label } from "@/components/ui/label";
@@ -145,9 +146,6 @@ const machineHasItem = (machine, selectedItem) => {
   );
 };
 
-const getUnitLabel = (unitName, abbreviation) =>
-  unitName && abbreviation ? `(${abbreviation})` : unitName || abbreviation || "";
-
 const getItemUnitLabel = (item, units = []) => {
   const unitId = getItemUnitId(item);
 
@@ -157,14 +155,24 @@ const getItemUnitLabel = (item, units = []) => {
     item?.Unit ||
     null;
 
-  return getUnitLabel(
-    unit?.unitName || item?.unitName || item?.UnitName || "",
-    unit?.abbreviation || item?.unitAbbreviation || item?.abbreviation || "",
-  );
+  return {
+    unitName:
+      unit?.unitName ||
+      item?.unitName ||
+      item?.UnitName ||
+      "",
+    abbreviation:
+      unit?.abbreviation ||
+      item?.unitAbbreviation ||
+      item?.abbreviation ||
+      "",
+  };
 };
 
-const getDisplayUnitLabel = (unit) =>
-  getUnitLabel(unit?.unitName || "", unit?.abbreviation || "");
+const getDisplayUnitLabel = (unit) => ({
+  unitName: unit?.unitName || "",
+  abbreviation: unit?.abbreviation || "",
+});
 
 const toDateTimeInput = (value) => {
   if (!value) return "";
@@ -610,7 +618,10 @@ export default function ProductionEditDialog({
 
   // Unit label is shown only when an item is selected.
   const unitLabel = useMemo(
-    () => (selectedItem ? getItemUnitLabel(selectedItem, units) : ""),
+    () =>
+      selectedItem
+        ? getItemUnitLabel(selectedItem, units)
+        : { unitName: "", abbreviation: "" },
     [selectedItem, units],
   );
 
@@ -1044,6 +1055,23 @@ export default function ProductionEditDialog({
                 disabled={loadingDropdowns}
               />
 
+              {form.departmentIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {departmentOptions
+                    .filter((option) =>
+                      form.departmentIds.includes(String(option.value))
+                    )
+                    .map((option) => (
+                      <span
+                        key={option.value}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {option.label}
+                      </span>
+                    ))}
+                </div>
+              )}
+
               {errors.departmentIds && (
                 <p className="text-xs text-destructive">
                   {errors.departmentIds}
@@ -1074,6 +1102,23 @@ export default function ProductionEditDialog({
                 }
               />
 
+              {form.staffIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {staffOptions
+                    .filter((option) =>
+                      form.staffIds.includes(String(option.value))
+                    )
+                    .map((option) => (
+                      <span
+                        key={option.value}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {option.label}
+                      </span>
+                    ))}
+                </div>
+              )}
+
               {errors.staffIds && (
                 <p className="text-xs text-destructive">{errors.staffIds}</p>
               )}
@@ -1085,7 +1130,11 @@ export default function ProductionEditDialog({
                 {/* PRIMARY QUANTITY */}
                 <div>
                   <label className="mb-2 block text-sm font-medium">
-                    Quantity <span className="text-destructive">*</span>
+                    {capitalizeWords(unitLabel.unitName) || "Quantity"}{" "}
+                    <Badge variant="secondary">
+                      Primary
+                    </Badge>
+                    <span className="text-destructive"> *</span>
                   </label>
 
                   <div className="relative">
@@ -1098,12 +1147,12 @@ export default function ProductionEditDialog({
                       onChange={(event) =>
                         handleChange("productionQuantity", event.target.value)
                       }
-                      className={`${unitLabel ? "pr-18" : ""} ${errorBorder(errors.productionQuantity)}`}
+                      className={`${unitLabel.abbreviation ? "pr-18" : ""} ${errorBorder(errors.productionQuantity)}`}
                     />
 
-                    {unitLabel && (
+                    {unitLabel.abbreviation && (
                       <span className="pointer-events-none absolute right-3 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground">
-                        {unitLabel}
+                        {unitLabel.abbreviation}
                       </span>
                     )}
                   </div>
@@ -1122,7 +1171,10 @@ export default function ProductionEditDialog({
                   return (
                     <div key={unit.id}>
                       <label className="mb-2 block text-sm font-medium">
-                        Display Quantity
+                        {capitalizeWords(label.unitName) || "Display Quantity"}{" "}
+                        <Badge variant="secondary">
+                          Display
+                        </Badge>
                       </label>
 
                       <div className="relative">
@@ -1135,12 +1187,12 @@ export default function ProductionEditDialog({
                           onChange={(event) =>
                             updateDisplayQuantity(unit.id, event.target.value)
                           }
-                          className={label ? "pr-18" : ""}
+                          className={label.abbreviation ? "pr-18" : ""}
                         />
 
-                        {label && (
+                        {label.abbreviation && (
                           <span className="pointer-events-none absolute right-3 top-1/2 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground">
-                            {label}
+                            {label.abbreviation}
                           </span>
                         )}
                       </div>

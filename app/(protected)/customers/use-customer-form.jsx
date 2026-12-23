@@ -73,6 +73,7 @@ const emptyAdditionalContact = (id, country = 'India') => ({
   whatsappCountryCode: '+91',
   whatsapp: '',
   isChatAccount: false,
+  roleIds: [],
   // Login account linked to User table
   userId: '',
   hasUserAccount: false,
@@ -152,6 +153,7 @@ const initialValues = {
   contactWhatsappCountryCode: '+91',
   contactWhatsapp: '',
   isChatAccount: false,
+  contactRoleIds: [],
   // Login account (merged inside Primary Contact)
   userId: '',
   hasUserAccount: false,
@@ -428,6 +430,9 @@ function buildInitialState(customer, knownCodes = []) {
           whatsappCountryCode: wParts.countryCode,
           whatsapp: wParts.number,
           isChatAccount: Boolean(item?.isChatAccount),
+          roleIds: Array.isArray(item?.roleIds)
+            ? [...new Set(item.roleIds.map(String).filter(Boolean))]
+            : [],
           userId: itemUserId,
           hasUserAccount: itemHasUser,
           createAccount: itemHasUser || itemLogin.enabled === true,
@@ -517,6 +522,9 @@ function buildInitialState(customer, knownCodes = []) {
       contactWhatsappCountryCode: contactWhatsappParts.countryCode,
       contactWhatsapp: contactWhatsappParts.number,
       isChatAccount: typeof contact.isChatAccount === 'boolean' ? contact.isChatAccount : false,
+      contactRoleIds: Array.isArray(contact.roleIds)
+        ? [...new Set(contact.roleIds.map(String).filter(Boolean))]
+        : [],
       userId: customer.userId || customer.user?.id || '',
       hasUserAccount,
       createAccount: hasUserAccount || loginAccount.enabled === true,
@@ -557,7 +565,7 @@ function buildInitialState(customer, knownCodes = []) {
 
 const CustomerFormContext = createContext(null);
 
-function CustomerFormProviderInner({ initialCustomer = null, children }) {
+function CustomerFormProviderInner({ initialCustomer = null, entityType = 'customer', children }) {
   const isEdit = Boolean(initialCustomer?.id);
   const {
     countryOptions,
@@ -1006,6 +1014,7 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
         whatsappCountryCode: values.contactWhatsappCountryCode || '+91',
         whatsapp: values.contactWhatsapp || '',
         isChatAccount: Boolean(values.isChatAccount),
+        roleIds: Array.isArray(values.contactRoleIds) ? values.contactRoleIds : [],
         userId: values.userId || '',
         hasUserAccount: Boolean(values.hasUserAccount),
         createAccount: Boolean(values.createAccount),
@@ -1041,6 +1050,7 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
           ? target.mobile || ''
           : target.whatsapp || '',
         isChatAccount: Boolean(target.isChatAccount),
+        contactRoleIds: Array.isArray(target.roleIds) ? target.roleIds : [],
         userId: target.userId || '',
         hasUserAccount: Boolean(target.hasUserAccount),
         createAccount: Boolean(target.createAccount),
@@ -1220,8 +1230,10 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
 
     return {
       ...(isEdit ? { id: initialCustomer.id } : {}),
+      entityType,
       removeLogo: Boolean(v.removeLogo),
       customer: {
+        entityType,
         company: v.company.trim(),
         vatNumber: v.vatNumber || null,
         roleId: roleIds[0] || null,
@@ -1262,6 +1274,9 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
         whatsapp: contactWhatsappNum,
         whatsappFull: contactWhatsappFull,
         isChatAccount: v.isChatAccount,
+        roleIds: (Array.isArray(v.contactRoleIds) ? v.contactRoleIds : [])
+          .map(String)
+          .filter((rid) => roleIds.includes(rid)),
       },
       additionalContacts: additionalContacts
         .filter(hasContactContent)
@@ -1295,6 +1310,9 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
             whatsapp: whatsappNumber,
             whatsappFull: whatsappNumber ? `${whatsappCode}${whatsappNumber}` : null,
             isChatAccount: Boolean(rest.isChatAccount),
+            roleIds: (Array.isArray(rest.roleIds) ? rest.roleIds : [])
+              .map(String)
+              .filter((rid) => roleIds.includes(rid)),
             userId: rest.userId || null,
             account: rest.createAccount
               ? {
@@ -1353,7 +1371,7 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
       customFields: v.customFields || {},
       logoFile: v.logoFile,
     };
-  }, [values, additionalContacts, addresses, isEdit, initialCustomer?.id]);
+  }, [values, additionalContacts, addresses, isEdit, initialCustomer?.id, entityType]);
 
   const reset = useCallback(() => {
     const next = buildInitialState(initialCustomer, knownCodes);
@@ -1417,10 +1435,10 @@ function CustomerFormProviderInner({ initialCustomer = null, children }) {
   return <CustomerFormContext.Provider value={api}>{children}</CustomerFormContext.Provider>;
 }
 
-export function CustomerFormProvider({ initialCustomer = null, children }) {
+export function CustomerFormProvider({ initialCustomer = null, entityType = 'customer', children }) {
   return (
     <FormOptionsProvider>
-      <CustomerFormProviderInner initialCustomer={initialCustomer}>
+      <CustomerFormProviderInner initialCustomer={initialCustomer} entityType={entityType}>
         {children}
       </CustomerFormProviderInner>
     </FormOptionsProvider>

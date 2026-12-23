@@ -330,7 +330,7 @@ const sumFailed = (direction) =>
 // POST / HR SYNC (LOCAL <-> LIVE)
 // =====================================================
 
-export async function POST() {
+export async function POST(request) {
   if (g.__hrSyncRunning) {
     return NextResponse.json(
       { success: false, message: "A sync is already running." },
@@ -341,8 +341,32 @@ export async function POST() {
   g.__hrSyncRunning = true;
 
   try {
+    // Optional delete propagation for models without soft-delete (e.g. Department).
+    let deleteDepartmentIds = [];
+    if (request) {
+      const body = await request.json().catch(() => ({}));
+      if (Array.isArray(body?.deleteDepartmentIds)) {
+        deleteDepartmentIds = [
+          ...new Set(
+            body.deleteDepartmentIds
+              .map((id) => String(id ?? "").trim())
+              .filter(Boolean),
+          ),
+        ];
+      }
+    }
+
     const localDb = getDb("__syncLocalDb", "LOCAL_DATABASE_URL");
     const liveDb = getDb("__syncLiveDb", "LIVE_DATABASE_URL");
+
+    // Propagate hard-deleted department IDs to both DBs before diffing
+    // so deleted records are not re-created by the opposite DB.
+    if (deleteDepartmentIds.length > 0) {
+      await Promise.allSettled([
+        localDb.department.deleteMany({ where: { id: { in: deleteDepartmentIds } } }),
+        liveDb.department.deleteMany({ where: { id: { in: deleteDepartmentIds } } }),
+      ]);
+    }
 
     // Connection check + "before" counts in one round trip
     const [localBefore, liveBefore] = await Promise.all([

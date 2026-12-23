@@ -45,6 +45,8 @@ import {
     getUrlError,
 } from "./document-add-dialog";
 import { useAttachmentPaths } from "@/lib/use-attachment-paths";
+import DocumentReminderSection from "./document-reminder-section";
+import { DEFAULT_REMINDER, fromReminderRecord, validateReminder } from "@/lib/document/document-reminder";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -144,7 +146,8 @@ const DocumentVersionDialog = ({
     const [urlError, setUrlError] = useState("");
 
     const [customFields, setCustomFields] = useState({});
-
+    const [reminder, setReminder] = useState({ ...DEFAULT_REMINDER });
+    const [reminderErrors, setReminderErrors] = useState({});
     const currentLifetime = Boolean(documentItem?.isLifetime);
 
     const currentValidUntil = currentLifetime
@@ -155,7 +158,7 @@ const DocumentVersionDialog = ({
         ? documentItem.tags
         : [];
 
-    const currentCustomFields = parseObject(documentItem?.customFields);
+    // const currentCustomFields = parseObject(documentItem?.customFields);
 
     const minValidUntil =
         [currentValidUntil, form.issueDate]
@@ -171,11 +174,11 @@ const DocumentVersionDialog = ({
             // A lifetime document must remain lifetime when renewed.
             isLifetime: Boolean(documentItem.isLifetime),
         });
-
-        setFiles([]);
         setUrlError("");
+        setReminderErrors({});
+        setReminder({ ...DEFAULT_REMINDER });
+        setFiles([]);
         setCustomFields(parseObject(documentItem.customFields));
-        setCustomFieldDefinitions([]);
     }, [open, documentItem]);
 
     const updateField = (field, value) => {
@@ -204,7 +207,6 @@ const DocumentVersionDialog = ({
         setFiles([]);
         setUrlError("");
         setCustomFields({});
-        setCustomFieldDefinitions([]);
 
         closeDialog?.();
     };
@@ -230,17 +232,20 @@ const DocumentVersionDialog = ({
             return;
         }
 
-        if (!form.isLifetime && form.validUntil) {
-            // Check against the previous version's Valid Until
-            if (currentValidUntil && form.validUntil <= currentValidUntil) {
+        if (!form.isLifetime) {
+            if (
+                form.validUntil &&
+                currentValidUntil &&
+                form.validUntil <= currentValidUntil
+            ) {
                 showErrorToast(
                     "Valid Until must be later than the previous version's Valid Until."
                 );
                 return;
             }
 
-            // Check against Issue Date only when Issue Date is selected
             if (
+                form.validUntil &&
                 form.issueDate &&
                 form.validUntil < form.issueDate
             ) {
@@ -249,6 +254,13 @@ const DocumentVersionDialog = ({
                 );
                 return;
             }
+        }
+
+        const nextReminderErrors = validateReminder(reminder, form);
+        setReminderErrors(nextReminderErrors);
+        if (Object.keys(nextReminderErrors).length) {
+            toast.error("Please check the reminder fields.");
+            return;
         }
 
         try {
@@ -272,6 +284,7 @@ const DocumentVersionDialog = ({
                         : form.validUntil,
                     isLifetime: form.isLifetime,
                     attachmentStamps: paths.getStamps(files),
+                    reminder,
                 })
             );
 
@@ -557,6 +570,18 @@ const DocumentVersionDialog = ({
                                 />
                             </div>
                         </div>
+                        <div className="md:col-span-2 xl:col-span-4">
+                            <DocumentReminderSection
+                                value={reminder}
+                                onChange={(next) => {
+                                    setReminder(next);
+                                    setReminderErrors({});
+                                }}
+                                errors={reminderErrors}
+                                validUntil={form.validUntil}
+                                isLifetime={form.isLifetime}
+                            />
+                        </div>
                     </div>
 
                     {/* ADDITIONAL DETAILS - READ ONLY */}
@@ -639,9 +664,6 @@ const DocumentVersionDialog = ({
                             moduleKey="documents"
                             values={customFields}
                             onChange={() => { }}
-                            onFieldsLoaded={(loadedFields) => {
-                                setCustomFieldDefinitions(loadedFields);
-                            }}
                             disabled
                         />
                     </div>

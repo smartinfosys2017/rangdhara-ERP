@@ -8,6 +8,8 @@ import {
   Check,
   X,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { RiCheckboxCircleFill, RiErrorWarningFill } from "@remixicon/react";
 
@@ -38,7 +40,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Calendar } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Command,
@@ -55,7 +56,9 @@ import DocumentCustomFields, {
 import {
   buildDocumentRelativePath,
   getDocumentUploadUrl,
-} from "@/lib/document-files";
+} from "@/lib/document/document-files";
+import DocumentReminderSection from "./document-reminder-section";
+import { DEFAULT_REMINDER, validateReminder } from "@/lib/document/document-reminder";
 
 const DOCUMENTS_API = "/api/documents";
 // Item group API. Adjust the path to wherever your item-group route lives.
@@ -223,9 +226,157 @@ export function DateField({
   defaultMonth,
 }) {
   const selectedDate = parseDateValue(value);
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const toDateOnly = (value) => {
+    if (!value) return undefined;
+
+    const date =
+      value instanceof Date
+        ? new Date(value)
+        : parseDateValue(value);
+
+    if (!date || Number.isNaN(date.getTime())) return undefined;
+
+    date.setHours(0, 0, 0, 0);
+    return date;
+  };
+
+  const minDate = toDateOnly(disabledDates?.before);
+  const maxDate = toDateOnly(disabledDates?.after);
+
+  const getInitialCalendarMonth = () => {
+    const selected = toDateOnly(selectedDate);
+    const minimum = minDate;
+    const fallback = toDateOnly(defaultMonth) || today;
+
+    const date =
+      selected && (!minimum || selected >= minimum)
+        ? selected
+        : minimum || fallback;
+
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  };
+
   const [calendarMonth, setCalendarMonth] = useState(
-    defaultMonth || selectedDate || new Date(),
+    getInitialCalendarMonth
   );
+
+  const [view, setView] = useState("days");
+
+  const [yearStart, setYearStart] = useState(() => {
+    const year = getInitialCalendarMonth().getFullYear();
+    return Math.floor(year / 12) * 12;
+  });
+
+  const currentYear = calendarMonth.getFullYear();
+  const currentMonth = calendarMonth.getMonth();
+
+  const months = Array.from({ length: 12 }, (_, index) =>
+    format(new Date(2020, index, 1), "MMM")
+  );
+
+  const years = Array.from({ length: 12 }, (_, index) => yearStart + index);
+
+  const firstDay = new Date(currentYear, currentMonth, 1);
+  const lastDay = new Date(currentYear, currentMonth + 1, 0);
+
+  const calendarStart = new Date(
+    currentYear,
+    currentMonth,
+    1 - firstDay.getDay()
+  );
+
+  const calendarEnd = new Date(
+    currentYear,
+    currentMonth,
+    lastDay.getDate() + (6 - lastDay.getDay())
+  );
+
+  const calendarDays = [];
+
+  for (
+    let date = new Date(calendarStart);
+    date <= calendarEnd;
+    date.setDate(date.getDate() + 1)
+  ) {
+    calendarDays.push(new Date(date));
+  }
+
+  const isDateDisabled = (date) => {
+    const selected = toDateOnly(date);
+
+    if (!selected) return true;
+    if (minDate && selected < minDate) return true;
+    if (maxDate && selected > maxDate) return true;
+
+    return false;
+  };
+
+  const handleToday = () => {
+    if (disabled || isDateDisabled(today)) return;
+
+    setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setView("days");
+    onChange(format(today, "yyyy-MM-dd"));
+  };
+
+  const handleDateSelect = (date) => {
+    if (disabled || isDateDisabled(date)) return;
+
+    onChange(format(date, "yyyy-MM-dd"));
+  };
+
+  const changeMonth = (month) => {
+    setCalendarMonth(new Date(currentYear, month, 1));
+    setView("days");
+  };
+
+  const changeYear = (year) => {
+    setCalendarMonth(new Date(year, currentMonth, 1));
+    setView("months");
+  };
+
+  const handlePrevious = () => {
+    if (view === "years") {
+      setYearStart((previous) => previous - 12);
+    } else if (view === "months") {
+      setCalendarMonth(new Date(currentYear - 1, currentMonth, 1));
+    } else {
+      setCalendarMonth(new Date(currentYear, currentMonth - 1, 1));
+    }
+  };
+
+  const handleNext = () => {
+    if (view === "years") {
+      setYearStart((previous) => previous + 12);
+    } else if (view === "months") {
+      setCalendarMonth(new Date(currentYear + 1, currentMonth, 1));
+    } else {
+      setCalendarMonth(new Date(currentYear, currentMonth + 1, 1));
+    }
+  };
+
+  const isSameDate = (date1, date2) =>
+    date1 &&
+    date2 &&
+    date1.getFullYear() === date2.getFullYear() &&
+    date1.getMonth() === date2.getMonth() &&
+    date1.getDate() === date2.getDate();
+
+  const getHeaderLabel = () => {
+    if (view === "years") {
+      return `${yearStart} - ${yearStart + 11}`;
+    }
+
+    if (view === "months") {
+      return currentYear;
+    }
+
+    return format(calendarMonth, "MMMM yyyy");
+  };
 
   return (
     <div>
@@ -237,7 +388,13 @@ export function DateField({
       <Popover
         onOpenChange={(open) => {
           if (open) {
-            setCalendarMonth(defaultMonth || selectedDate || new Date());
+            const initialDate = getInitialCalendarMonth();
+
+            setCalendarMonth(initialDate);
+            setView("days");
+            setYearStart(
+              Math.floor(initialDate.getFullYear() / 12) * 12
+            );
           }
         }}
       >
@@ -249,24 +406,147 @@ export function DateField({
             className="w-full justify-start text-left font-normal"
           >
             <CalendarIcon className="size-4 text-muted-foreground" />
-            {selectedDate ? format(selectedDate, "dd MMM yyyy") : "Select date"}
+            {selectedDate
+              ? format(selectedDate, "dd MMM yyyy")
+              : "Select Date"}
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent className="w-auto p-0" align="start">
-          <Calendar
-            mode="single"
-            month={calendarMonth}
-            onMonthChange={setCalendarMonth}
-            selected={selectedDate}
-            onSelect={(date) => onChange(date ? format(date, "yyyy-MM-dd") : "")}
-            disabled={disabled || disabledDates}
-            initialFocus
-          />
+        <PopoverContent
+          align="start"
+          className="w-[220px] rounded-sm border border-border bg-popover p-2 text-popover-foreground shadow-md"
+        >
+          <div className="mb-2 flex h-8 items-center justify-between">
+            <button
+              type="button"
+              onClick={handlePrevious}
+              className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              aria-label="Previous"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (view === "days") setView("months");
+                else if (view === "months") setView("years");
+              }}
+              className="rounded-sm px-2 py-1 text-sm font-semibold hover:bg-accent"
+            >
+              {getHeaderLabel()}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNext}
+              className="flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              aria-label="Next"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+
+          {view === "years" && (
+            <div className="grid grid-cols-3 gap-1">
+              {years.map((year) => (
+                <button
+                  key={year}
+                  type="button"
+                  onClick={() => changeYear(year)}
+                  className={`flex h-10 items-center justify-center rounded-sm text-sm transition-colors ${year === currentYear
+                    ? "bg-primary text-primary-foreground"
+                    : "text-foreground hover:bg-accent"
+                    }`}
+                >
+                  {year}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {view === "months" && (
+            <div className="grid grid-cols-3 gap-1">
+              {months.map((month, index) => (
+                <button
+                  key={month}
+                  type="button"
+                  onClick={() => changeMonth(index)}
+                  className={`flex h-10 items-center justify-center rounded-sm text-sm transition-colors ${index === currentMonth
+                    ? "bg-primary text-primary-foreground"
+                    : "text-foreground hover:bg-accent"
+                    }`}
+                >
+                  {month}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {view === "days" && (
+            <>
+              <div className="mb-1 grid grid-cols-7">
+                {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(
+                  (day) => (
+                    <div
+                      key={day}
+                      className="flex h-7 items-center justify-center text-[11px] font-semibold text-muted-foreground"
+                    >
+                      {day}
+                    </div>
+                  )
+                )}
+              </div>
+
+              <div className="grid grid-cols-7 gap-y-0.5">
+                {calendarDays.map((date) => {
+                  const isCurrentMonth = date.getMonth() === currentMonth;
+                  const isSelected = isSameDate(date, selectedDate);
+                  const isToday = isSameDate(date, today);
+                  const dateDisabled = isDateDisabled(date);
+
+                  return (
+                    <button
+                      key={`${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`}
+                      type="button"
+                      disabled={disabled || dateDisabled}
+                      onClick={() => handleDateSelect(date)}
+                      className={`flex size-7 items-center justify-center rounded-sm text-[13px] transition-colors ${isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : "text-foreground hover:bg-accent"
+                        } ${!isCurrentMonth && !isSelected
+                          ? "text-muted-foreground/50"
+                          : ""
+                        } ${isToday && !isSelected ? "font-bold" : ""
+                        } ${dateDisabled
+                          ? "cursor-not-allowed opacity-30"
+                          : ""
+                        }`}
+                    >
+                      {date.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <div className="mt-1 border-t border-border pt-1">
+            <button
+              type="button"
+              disabled={disabled || isDateDisabled(today)}
+              onClick={handleToday}
+              className="flex h-7 w-full items-center justify-center rounded-sm text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Today
+            </button>
+          </div>
         </PopoverContent>
       </Popover>
 
-      {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+      {error && (
+        <p className="mt-1 text-sm text-destructive">{error}</p>
+      )}
     </div>
   );
 }
@@ -711,6 +991,7 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
 
   // Attachments.
   const [newFiles, setNewFiles] = useState([]);
+  const [reminder, setReminder] = useState({ ...DEFAULT_REMINDER });
 
   const [categoryName, setCategoryName] = useState("");
   const stampsRef = useRef(new Map()); // File -> timestamp, fixed once the file is selected
@@ -754,6 +1035,7 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
     setNewFiles([]);
     setCustomFields({});
     setErrors({});
+    setReminder({ ...DEFAULT_REMINDER });
   }, []);
 
   // Start with a clean form every time the dialog opens.
@@ -822,19 +1104,18 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
   };
 
   // Valid-until calendar: dates up to and including the issue date are disabled.
-  const validUntilDisabledDates = useMemo(() => {
+  const validUntilMinDate = useMemo(() => {
     if (!form.issueDate) return undefined;
 
     const date = parseDateValue(form.issueDate);
+
+    if (!date || Number.isNaN(date.getTime())) return undefined;
+
+    // The Valid Until date must be after the Issue Date.
     date.setDate(date.getDate() + 1);
 
-    return { before: date };
+    return date;
   }, [form.issueDate]);
-
-  const validUntilDefaultMonth = useMemo(
-    () => (form.issueDate ? parseDateValue(form.issueDate) : undefined),
-    [form.issueDate],
-  );
 
   // Validation.
   const validate = () => {
@@ -884,6 +1165,9 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
     ) {
       newErrors.validUntil = "Valid until cannot be earlier than the issue date.";
     }
+
+    const reminderErrors = validateReminder(reminder, form);
+    if (Object.keys(reminderErrors).length) newErrors.reminder = reminderErrors;
 
     setErrors(newErrors);
 
@@ -937,6 +1221,7 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
       tags,
       status: form.status === "true",
       customFields: customFields ?? {},
+      reminder,
     };
 
     const formData = new FormData();
@@ -1121,9 +1406,13 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
                   value={form.validUntil}
                   onChange={(value) => updateField("validUntil", value)}
                   error={errors.validUntil}
-                  disabled={form.isLifetime}
-                  defaultMonth={validUntilDefaultMonth}
-                  disabledDates={validUntilDisabledDates}
+                  disabledDates={
+                    validUntilMinDate
+                      ? { before: validUntilMinDate }
+                      : undefined
+                  }
+                  defaultMonth={validUntilMinDate}
+                  disabled={form.isLifetime || saving}
                 />
 
                 {/* LIFETIME */}
@@ -1171,6 +1460,21 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
                 />
               </div>
             </div>
+
+            <div className="md:col-span-2 xl:col-span-4">
+              <DocumentReminderSection
+                value={reminder}
+                onChange={(next) => {
+                  setReminder(next);
+                  setErrors((previous) => ({ ...previous, reminder: undefined }));
+                }}
+                errors={errors.reminder}
+                validUntil={form.validUntil}
+                isLifetime={form.isLifetime}
+                disabled={saving}
+              />
+            </div>
+
           </div>
 
           {/* ADDITIONAL DETAILS */}
@@ -1197,6 +1501,7 @@ export default function DocumentAddDialog({ open, closeDialog, onSuccess }) {
                         {tag}
 
                         <button
+                          title="Remove"
                           type="button"
                           aria-label={`Remove tag ${tag}`}
                           className="rounded-full hover:text-destructive"

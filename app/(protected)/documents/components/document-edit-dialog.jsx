@@ -587,6 +587,7 @@ export default function DocumentEditDialog({
                 documentTitle={item?.documentTitle}
                 categoryName={item?.categoryName}
                 onChanged={onVersionsChanged}
+                mode="edit"
               />
             </div>
           </div>
@@ -618,6 +619,7 @@ export default function DocumentEditDialog({
                         {tag}
 
                         <button
+                          title="Remove"
                           type="button"
                           aria-label={`Remove tag ${tag}`}
                           className="rounded-full hover:text-destructive"

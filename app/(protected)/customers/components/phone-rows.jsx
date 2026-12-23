@@ -103,6 +103,7 @@ export function PhoneRows({ rows, onChange, codeOptions, idPrefix, placeholder, 
             />
             <label
               htmlFor={`${idPrefix}-${index}`}
+              title ="default"
               className="text-xs font-medium text-muted-foreground cursor-pointer whitespace-nowrap"
             >
               Default
@@ -112,7 +113,7 @@ export function PhoneRows({ rows, onChange, codeOptions, idPrefix, placeholder, 
             <>
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 size="icon"
                 className="size-9 shrink-0"
                 title="Remove number"

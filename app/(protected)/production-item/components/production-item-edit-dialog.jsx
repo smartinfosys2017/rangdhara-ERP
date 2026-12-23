@@ -442,9 +442,7 @@ export default function ProductionItemEditDialog({
 
       const json = await res.json();
 
-      setUnits(
-        sortOptionsAsc(json.data || [], (unit) => unit.unitName)
-      );
+      setUnits(unitsData.data || []);
     } catch (error) {
       console.error("LOAD UNITS ERROR", error);
     }
@@ -564,6 +562,7 @@ export default function ProductionItemEditDialog({
         limit: "100",
         query: "",
         status: "all",
+        sort: "brandName",
       });
 
       const firstResponse = await apiFetch(
@@ -624,6 +623,7 @@ export default function ProductionItemEditDialog({
       setBrandOptionsLoading(false);
     }
   }, [getBrandLabel, showErrorToast]);
+
   const refreshAllDropdowns = async () => {
     const dropdowns = [
       ["itemGroups", loadItemGroups],
@@ -837,48 +837,25 @@ export default function ProductionItemEditDialog({
         setItemGroups(productionGroups);
         setItemGroupsReady(true);
 
-        setUnits(
-          sortOptionsAsc(unitsData.data || [], (unit) => unit.unitName)
-        );
+        setUnits(unitsData.data || []);
 
-        setTaxes(
-          sortOptionsAsc(
-            taxData.data || [],
-            (tax) => tax.name || tax.taxName,
-          )
-        );
+        setTaxes(taxData.data || []);
 
         setLocations(
-          sortOptionsAsc(
-            (locationsData.data || []).filter(
-              (location) =>
-                isTrue(location.status) &&
-                !location.deletedAt,
-            ),
-            (location) => location.locationName,
+          (locationsData.data || []).filter(
+            (location) => isTrue(location.status) && !location.deletedAt
           )
         );
 
         setMachines(
-          sortOptionsAsc(
-            (machinesData.data || []).filter(
-              (machine) =>
-                isTrue(machine.status) &&
-                !machine.deletedAt,
-            ),
-            (machine) =>
-              `${machine.machineName || ""} - ${machine.machineNumber || ""}`,
+          (machinesData.data || []).filter(
+            (machine) => isTrue(machine.status) && !machine.deletedAt
           )
         );
 
         setItemCondition(
-          sortOptionsAsc(
-            (itemConditionData.data || []).filter(
-              (item) =>
-                isTrue(item.status) &&
-                !item.deletedAt,
-            ),
-            (item) => item.ProductType,
+          (itemConditionData.data || []).filter(
+            (item) => isTrue(item.status) && !item.deletedAt
           )
         );
       } catch (error) {
@@ -920,26 +897,24 @@ export default function ProductionItemEditDialog({
         const result = await response.json();
 
         if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "Failed to load brands."
-          );
+          throw new Error(result.message || "Failed to load brands.");
         }
 
         if (cancelled) return;
 
-        const apiBrands = Array.isArray(result.data)
-          ? result.data
-          : [];
+        const apiBrands = Array.isArray(result.data) ? result.data : [];
+
+        // Get existing brands assigned to this item.
+        const { brandIds: existingBrandIds } =
+          getBrandRestockData(ItemMaster);
 
         setBrandOptions((previous) => {
           const optionsMap = new Map();
 
-          // Keep already-loaded selected brands.
           previous.forEach((brand) => {
             optionsMap.set(String(brand.id), brand);
           });
 
-          // Add or update brands returned by the API.
           apiBrands.forEach((brand) => {
             if (brand?.id !== undefined && brand?.id !== null) {
               optionsMap.set(String(brand.id), brand);
@@ -948,13 +923,35 @@ export default function ProductionItemEditDialog({
 
           return Array.from(optionsMap.values());
         });
+
+        // Select Generic only when the item has no existing brand.
+        if (!existingBrandIds.length) {
+          const genericBrand = apiBrands.find((brand) =>
+            [
+              brand?.brandName,
+              brand?.BrandName,
+              brand?.manufacturerName,
+              brand?.ManufacturerName,
+              brand?.name,
+            ].some(
+              (value) =>
+                String(value || "").trim().toLowerCase() === "generic"
+            )
+          );
+
+          if (genericBrand) {
+            setForm((previous) => ({
+              ...previous,
+              BrandManufacturerids: previous.BrandManufacturerids.length
+                ? previous.BrandManufacturerids
+                : [String(genericBrand.id)],
+            }));
+          }
+        }
       } catch (error) {
         if (!cancelled) {
           console.error("LOAD BRANDS ERROR:", error);
-
-          showErrorToast(
-            error.message || "Failed to load brands."
-          );
+          showErrorToast(error.message || "Failed to load brands.");
         }
       }
     };
@@ -964,7 +961,7 @@ export default function ProductionItemEditDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, showErrorToast]);
+  }, [open, ItemMaster, showErrorToast]);
 
   // ====================================================
   // UPDATE FIELD
@@ -1080,6 +1077,12 @@ export default function ProductionItemEditDialog({
     if (!form.ItemConditionid) {
       newErrors.ItemConditionid =
         "Item Condition is required.";
+    }
+
+    // Brand / Manufacturer validation
+    if (!form.BrandManufacturerids.length) {
+      newErrors.BrandManufacturerids =
+        "Brand / Manufacturer is required.";
     }
 
     // ITEM NAME
@@ -1586,10 +1589,6 @@ export default function ProductionItemEditDialog({
 
             <div>
               <Label>Display Units</Label>
-              {/* <RefreshButton
-                dropdownKey="units"
-                loadFunction={loadUnits}
-              /> */}
               <MultiSelect
                 options={units.map((unit) => ({
                   value: String(unit.id),
@@ -1602,9 +1601,27 @@ export default function ProductionItemEditDialog({
                 placeholder="Select display units"
                 searchPlaceholder="Search display units..."
                 className="w-full"
-                disabled={loading}
+                disabled={loading || units.length === 0}
               />
+
+              {normalizeIds(form.DisplayUnitids).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {units
+                    .filter((unit) =>
+                      normalizeIds(form.DisplayUnitids).includes(String(unit.id))
+                    )
+                    .map((unit) => (
+                      <span
+                        key={unit.id}
+                        className="rounded-md border bg-muted px-2 py-1 text-xs"
+                      >
+                        {unit.unitName} ({unit.abbreviation})
+                      </span>
+                    ))}
+                </div>
+              )}
             </div>
+
             {/* OPENING BALANCE */}
 
             <div>

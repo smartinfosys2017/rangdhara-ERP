@@ -209,6 +209,7 @@ export default function DocumentViewDialog({
                                 documentTitle={DocumentItem.documentTitle}
                                 categoryName={DocumentItem.categoryName}
                                 onChanged={onChanged}
+                                mode="view"
                             />
 
                             {/* ATTACHMENTS (current version) */}

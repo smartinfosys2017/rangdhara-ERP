@@ -402,6 +402,13 @@ const permissions = [
     { slug: 'payhead-type.edit', name: 'Edit PayHead Type', description: 'Permission to edit payhead type details.' },
     { slug: 'payhead-type.delete', name: 'Delete PayHead Type', description: 'Permission to delete payhead types.' },
 
+    // PayHead
+    { slug: 'payhead.list', name: 'PayHead List', description: 'Permission to list payheads.' },
+    { slug: 'payhead.view', name: 'View PayHeads', description: 'Permission to view payheads.' },
+    { slug: 'payhead.manage', name: 'Manage PayHeads', description: 'Permission to create and manage payheads.' },
+    { slug: 'payhead.edit', name: 'Edit PayHead', description: 'Permission to edit payhead details.' },
+    { slug: 'payhead.delete', name: 'Delete PayHead', description: 'Permission to delete payheads.' },
+
     // Attendance Entry Type
     { slug: 'attendance-entry-type.list', name: 'Attendance Entry Type List', description: 'Permission to list attendance entry types.' },
     { slug: 'attendance-entry-type.view', name: 'View Attendance Entry Types', description: 'Permission to view attendance entry types.' },
