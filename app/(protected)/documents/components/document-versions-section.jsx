@@ -40,7 +40,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { can } from "@/lib/permissions";
 import { DateField, UrlField, getUrlError } from "./document-add-dialog";
-import { useAttachmentPaths } from "@/lib/use-attachment-paths";
+import { useAttachmentPaths } from "@/lib/document/use-attachment-paths";
 import DocumentReminderSection from "./document-reminder-section";
 import { DEFAULT_REMINDER, fromReminderRecord, validateReminder } from "@/lib/document/document-reminder";
 
